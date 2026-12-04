@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
   ShieldCheck,
   Sparkles,
@@ -10,19 +10,112 @@ import {
   LogOut,
   CheckCircle2,
   AlertCircle,
+  Users,
+  UserCheck,
 } from 'lucide-react';
 import { AuthProvider, useAuth, isAtLeast18, isKyuEmail } from './context/AuthContext';
+import { supabase } from './lib/supabase';
+import ProfileSetup from './components/ProfileSetup';
+
+function CampusDirectory({ currentUserId }) {
+  const [members, setMembers] = useState([]);
+  const [loadingMembers, setLoadingMembers] = useState(true);
+
+  const loadMembers = useCallback(async () => {
+    if (!supabase) return;
+    setLoadingMembers(true);
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, full_name, school_faculty, course, year_of_study, looking_for, bio, interests, is_kyu_verified')
+      .order('created_at', { ascending: false })
+      .limit(24);
+
+    if (!error && data) {
+      setMembers(data.filter((m) => m.id !== currentUserId));
+    }
+    setLoadingMembers(false);
+  }, [currentUserId]);
+
+  useEffect(() => {
+    loadMembers();
+  }, [loadMembers]);
+
+  if (loadingMembers) {
+    return <p className="py-8 text-center text-xs text-purple-300">Loading KyU student community...</p>;
+  }
+
+  if (members.length === 0) {
+    return (
+      <div className="rounded-xl bg-[#070a18] border border-slate-800 p-6 text-center space-y-2">
+        <Users className="h-6 w-6 text-pink-400 mx-auto" />
+        <p className="text-sm font-medium text-white">You&apos;re an early member on KYU CONNECT</p>
+        <p className="text-xs text-slate-400">
+          Complete your profile first—as more 18+ KyU students join, verified campus profiles will appear here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+      {members.map((member) => (
+        <div
+          key={member.id}
+          className="rounded-xl bg-[#070a18] border border-slate-800 p-4 space-y-2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
+                {member.full_name}
+                {member.is_kyu_verified && (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                )}
+              </h3>
+              <p className="text-xs text-purple-300">
+                {member.course || 'KyU Student'}
+                {member.year_of_study ? ` • Year ${member.year_of_study}` : ''}
+              </p>
+            </div>
+            <span className="rounded-full bg-purple-950/70 border border-purple-500/30 px-2.5 py-0.5 text-[11px] text-pink-300 shrink-0">
+              {member.looking_for || 'Campus Connect'}
+            </span>
+          </div>
+
+          {member.school_faculty && (
+            <p className="text-[11px] text-slate-400">{member.school_faculty}</p>
+          )}
+
+          {member.bio && <p className="text-xs text-slate-300 leading-relaxed">{member.bio}</p>}
+
+          {Array.isArray(member.interests) && member.interests.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {member.interests.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-md bg-[#0d1126] border border-slate-800 px-2 py-0.5 text-[11px] text-slate-300"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function AuthPortal() {
-  const { user, profile, loading, signUpStudent, signInStudent, signOutStudent } = useAuth();
-  const [mode, setMode] = useState('signup'); // 'signup' | 'login'
+  const { user, profile, loading, signUpStudent, signInStudent, signOutStudent, refreshProfile } = useAuth();
+  const [mode, setMode] = useState('signup');
+  const [activeTab, setActiveTab] = useState('profile'); // 'profile' | 'directory'
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null); // { type: 'success' | 'error', text: string }
+  const [feedback, setFeedback] = useState(null);
   const [heroImgError, setHeroImgError] = useState(false);
 
   const emailLooksKyu = isKyuEmail(email);
@@ -65,7 +158,7 @@ function AuthPortal() {
       if (result.data?.session) {
         setFeedback({
           type: 'success',
-          text: 'Account created and verified! Welcome to KYU CONNECT.',
+          text: 'Account created and verified! Complete your student profile below.',
         });
       } else {
         setFeedback({
@@ -77,21 +170,19 @@ function AuthPortal() {
   }
 
   return (
-    <main className="relative min-h-screen bg-[#060813] text-slate-100 flex items-center justify-center p-4 sm:p-6 overflow-hidden">
-      {/* Kirinyaga University Full-Bleed Campus Backdrop */}
+    <main className="relative min-h-screen bg-[#060813] text-slate-100 flex items-center justify-center py-8 px-4 sm:px-6 overflow-x-hidden">
       {!heroImgError && (
         <img
           src="/kyu-connect.jpeg"
           alt="Kirinyaga University Kilele Tuition Block"
           onError={() => setHeroImgError(true)}
-          className="absolute inset-0 h-full w-full object-cover opacity-25 scale-105 pointer-events-none"
+          className="fixed inset-0 h-full w-full object-cover opacity-25 scale-105 pointer-events-none"
         />
       )}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#060813]/80 via-[#060813]/85 to-[#060813] pointer-events-none" />
+      <div className="fixed inset-0 bg-gradient-to-b from-[#060813]/80 via-[#060813]/85 to-[#060813] pointer-events-none" />
 
-      <div className="relative z-10 max-w-lg w-full rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md overflow-hidden shadow-2xl shadow-purple-950/50">
-        {/* Campus Banner */}
-        <div className="relative h-36 w-full bg-gradient-to-r from-purple-900/80 via-[#15193b] to-pink-900/70 overflow-hidden">
+      <div className="relative z-10 max-w-xl w-full rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md overflow-hidden shadow-2xl shadow-purple-950/50">
+        <div className="relative h-28 w-full bg-gradient-to-r from-purple-900/80 via-[#15193b] to-pink-900/70 overflow-hidden">
           {!heroImgError && (
             <img
               src="/kyu-connect.jpeg"
@@ -107,14 +198,14 @@ function AuthPortal() {
           </div>
         </div>
 
-        <div className="p-6 sm:p-8 -mt-8 relative">
+        <div className="p-6 sm:p-7 -mt-6 relative">
           <div className="flex items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-600/30">
+              <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-600/30">
                 <Sparkles className="h-6 w-6 text-white" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-white">KYU CONNECT</h1>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">KYU CONNECT</h1>
                 <p className="text-xs uppercase tracking-widest text-pink-400">
                   Meet. Connect. Explore.
                 </p>
@@ -125,7 +216,7 @@ function AuthPortal() {
               <button
                 type="button"
                 onClick={signOutStudent}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#070a18] px-3 py-1.5 text-xs text-slate-300 hover:border-pink-500/50 hover:text-white transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#070a18] px-3 py-1.5 text-xs text-slate-300 hover:border-pink-500/50 hover:text-white transition cursor-pointer"
               >
                 <LogOut className="h-3.5 w-3.5" /> Sign Out
               </button>
@@ -138,39 +229,59 @@ function AuthPortal() {
             </div>
           ) : user ? (
             <div className="space-y-4">
-              <div className="rounded-xl bg-[#070a18] border border-emerald-500/30 p-4">
-                <div className="flex items-center gap-2 text-emerald-400 font-semibold text-sm mb-1">
-                  <ShieldCheck className="h-4 w-4" /> Verified Student Session Active
+              <div className="rounded-xl bg-[#070a18] border border-emerald-500/30 px-4 py-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-emerald-400 font-semibold text-xs">
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>
+                      {profile?.is_kyu_verified ? 'Verified KyU Student' : 'Verified Member'}
+                    </span>
+                  </div>
+                  <p className="text-sm text-white font-medium mt-0.5">
+                    {profile?.full_name || user.user_metadata?.full_name || 'KyU Student'}
+                  </p>
                 </div>
-                <p className="text-sm text-white font-medium">
-                  {profile?.full_name || user.user_metadata?.full_name || 'KyU Student'}
-                </p>
-                <p className="text-xs text-slate-400 mt-0.5">{user.email}</p>
+                <span className="text-[11px] text-slate-400 truncate max-w-[170px]">{user.email}</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl bg-[#070a18] border border-slate-800 p-3">
-                  <span className="text-slate-400 block mb-1">KyU Domain Status</span>
-                  <span className="text-emerald-400 font-medium inline-flex items-center gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {profile?.is_kyu_verified ? 'KyU Email Verified' : 'Standard Email'}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-[#070a18] border border-slate-800 p-3">
-                  <span className="text-slate-400 block mb-1">Safety &amp; Age Gate</span>
-                  <span className="text-purple-300 font-medium inline-flex items-center gap-1">
-                    <ShieldCheck className="h-3.5 w-3.5 text-pink-400" /> 18+ Guardrail Active
-                  </span>
-                </div>
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#070a18] p-1 border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('profile')}
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeTab === 'profile'
+                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <UserCheck className="h-3.5 w-3.5" /> My Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('directory')}
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    activeTab === 'directory'
+                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" /> Campus Directory
+                </button>
               </div>
 
-              <p className="text-xs text-slate-400 pt-1">
-                Phase 1 Auth &amp; 18+ profile trigger wired. Next up: Student Profile Builder &amp; Admin-Assisted Introductions.
-              </p>
+              {activeTab === 'profile' ? (
+                <ProfileSetup
+                  onSaved={() => {
+                    refreshProfile();
+                    setActiveTab('directory');
+                  }}
+                />
+              ) : (
+                <CampusDirectory currentUserId={user.id} />
+              )}
             </div>
           ) : (
             <>
-              {/* Mode Tabs */}
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#070a18] p-1 border border-slate-800 mb-5">
                 <button
                   type="button"
@@ -178,7 +289,7 @@ function AuthPortal() {
                     setMode('signup');
                     setFeedback(null);
                   }}
-                  className={`py-2 rounded-lg text-xs font-semibold transition ${
+                  className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     mode === 'signup'
                       ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
                       : 'text-slate-400 hover:text-white'
@@ -192,7 +303,7 @@ function AuthPortal() {
                     setMode('login');
                     setFeedback(null);
                   }}
-                  className={`py-2 rounded-lg text-xs font-semibold transition ${
+                  className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     mode === 'login'
                       ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
                       : 'text-slate-400 hover:text-white'
