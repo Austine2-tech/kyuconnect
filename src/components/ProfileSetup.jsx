@@ -24,6 +24,7 @@ export default function ProfileSetup({ onSaved }) {
   const { user, profile, refreshProfile } = useAuth();
   const [fullName, setFullName] = useState('');
   const [regNumber, setRegNumber] = useState('');
+  const [whatsappPhone, setWhatsappPhone] = useState('');
   const [schoolFaculty, setSchoolFaculty] = useState(KYU_SCHOOLS[0]);
   const [course, setCourse] = useState('');
   const [yearOfStudy, setYearOfStudy] = useState(1);
@@ -38,6 +39,7 @@ export default function ProfileSetup({ onSaved }) {
     if (profile) {
       setFullName(profile.full_name || '');
       setRegNumber(profile.registration_number || '');
+      setWhatsappPhone(profile.whatsapp_phone || '');
       setSchoolFaculty(profile.school_faculty || KYU_SCHOOLS[0]);
       setCourse(profile.course || '');
       setYearOfStudy(profile.year_of_study || 1);
@@ -64,6 +66,7 @@ export default function ProfileSetup({ onSaved }) {
     const updates = {
       full_name: fullName.trim(),
       registration_number: regNumber.trim() || null,
+      whatsapp_phone: whatsappPhone.trim() || null,
       school_faculty: schoolFaculty,
       course: course.trim() || null,
       year_of_study: Number(yearOfStudy) || 1,
@@ -127,6 +130,19 @@ export default function ProfileSetup({ onSaved }) {
             className="w-full rounded-xl bg-[#070a18] border border-slate-800 px-3 py-2 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
           />
         </div>
+      </div>
+
+      <div>
+        <label className="block text-xs text-slate-300 mb-1">
+          Phone / WhatsApp (Shared Only After Admin Approval)
+        </label>
+        <input
+          type="tel"
+          value={whatsappPhone}
+          onChange={(e) => setWhatsappPhone(e.target.value)}
+          placeholder="e.g., 0712 345 678"
+          className="w-full rounded-xl bg-[#070a18] border border-slate-800 px-3 py-2 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
+        />
       </div>
 
       <div>

@@ -7,6 +7,11 @@ import {
   Clock,
   ShieldCheck,
   XCircle,
+  Plus,
+  Trash2,
+  Wallet,
+  PhoneCall,
+  Mail,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -16,6 +21,15 @@ const STATUS_STYLES = {
   under_review: 'bg-purple-950/60 border-purple-500/40 text-purple-300',
   approved: 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300',
   declined: 'bg-rose-950/60 border-rose-500/40 text-rose-300',
+};
+
+const DEFAULT_FALLBACK_CHANNEL = {
+  id: 'default-austine',
+  recipient_name: 'Austine Otieno',
+  mpesa_phone: '0717578720',
+  instructions:
+    'Send KES 50 via M-Pesa Send Money to Austine Otieno (0717578720), then enter your confirmation code below.',
+  is_active: true,
 };
 
 export default function IntroductionsHub({ members = [], preselectedTargetId = '' }) {
@@ -28,6 +42,15 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
   const [mpesaCode, setMpesaCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+
+  const [paymentChannels, setPaymentChannels] = useState([DEFAULT_FALLBACK_CHANNEL]);
+  const [channelName, setChannelName] = useState(profile?.full_name || 'Austine Otieno');
+  const [channelPhone, setChannelPhone] = useState('0717578720');
+  const [channelNote, setChannelNote] = useState(
+    'Send KES 50 via M-Pesa Send Money, then enter your confirmation code.'
+  );
+  const [savingChannel, setSavingChannel] = useState(false);
+  const [channelFeedback, setChannelFeedback] = useState(null);
 
   const [myRequests, setMyRequests] = useState([]);
   const [adminQueue, setAdminQueue] = useState([]);
@@ -44,15 +67,28 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
 
   const memberNameMap = Object.fromEntries(members.map((m) => [m.id, m]));
 
-  const loadRequests = useCallback(async () => {
+  const loadData = useCallback(async () => {
     if (!supabase || !user) return;
     setLoadingLists(true);
 
-    const { data: sentData } = await supabase
-      .from('introduction_requests')
-      .select('*')
-      .or(`requester_id.eq.${user.id},target_id.eq.${user.id}`)
-      .order('created_at', { ascending: false });
+    const [{ data: channelsData }, { data: sentData }] = await Promise.all([
+      supabase
+        .from('admin_payment_channels')
+        .select('*')
+        .eq('is_active', true)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('introduction_requests')
+        .select('*')
+        .or(`requester_id.eq.${user.id},target_id.eq.${user.id}`)
+        .order('created_at', { ascending: false }),
+    ]);
+
+    if (channelsData && channelsData.length > 0) {
+      setPaymentChannels(channelsData);
+    } else {
+      setPaymentChannels([DEFAULT_FALLBACK_CHANNEL]);
+    }
 
     setMyRequests(sentData || []);
 
@@ -75,8 +111,45 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
   }, [user, isAdmin]);
 
   useEffect(() => {
-    loadRequests();
-  }, [loadRequests]);
+    loadData();
+  }, [loadData]);
+
+  async function handleAddPaymentChannel(e) {
+    e.preventDefault();
+    if (!supabase || !user || !isAdmin) return;
+
+    setSavingChannel(true);
+    setChannelFeedback(null);
+
+    const { error } = await supabase.from('admin_payment_channels').insert({
+      admin_id: user.id,
+      recipient_name: channelName.trim(),
+      mpesa_phone: channelPhone.trim(),
+      instructions: channelNote.trim() || DEFAULT_FALLBACK_CHANNEL.instructions,
+      is_active: true,
+    });
+
+    setSavingChannel(false);
+
+    if (error) {
+      setChannelFeedback({ type: 'error', text: error.message });
+      return;
+    }
+
+    setChannelFeedback({
+      type: 'success',
+      text: `Saved M-Pesa channel for ${channelName.trim()} (${channelPhone.trim()}).`,
+    });
+    await loadData();
+  }
+
+  async function handleDeleteChannel(channelId) {
+    if (!supabase || !isAdmin || channelId === 'default-austine') return;
+    const { error } = await supabase.from('admin_payment_channels').delete().eq('id', channelId);
+    if (!error) {
+      await loadData();
+    }
+  }
 
   async function handleCreateIntro(e) {
     e.preventDefault();
@@ -117,7 +190,7 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
         ? 'Introduction request & M-Pesa code submitted for admin review!'
         : 'Introduction draft saved as pending payment. Add your M-Pesa code when ready.',
     });
-    await loadRequests();
+    await loadData();
   }
 
   async function handleAdminDecision(requestId, nextStatus) {
@@ -133,7 +206,7 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
       .eq('id', requestId);
 
     if (!error) {
-      await loadRequests();
+      await loadData();
     }
   }
 
@@ -145,25 +218,50 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
       .eq('id', reportId);
 
     if (!error) {
-      await loadRequests();
+      await loadData();
     }
   }
 
   return (
-    <div className="space-y-6 text-sm max-h-[32rem] overflow-y-auto pr-1">
+    <div className="space-y-6 text-sm max-h-[34rem] overflow-y-auto pr-1">
+      {/* Student M-Pesa Payment Instructions Card */}
+      <div className="rounded-xl bg-[#070a18] border border-pink-500/30 p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-white font-semibold">
+            <Wallet className="h-4 w-4 text-pink-400" />
+            <span>M-Pesa Payment Instructions (KES 50)</span>
+          </div>
+          <span className="text-[11px] rounded-full bg-emerald-950/70 border border-emerald-500/30 px-2.5 py-0.5 text-emerald-300">
+            Manual Verification
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          {paymentChannels.map((ch) => (
+            <div
+              key={ch.id}
+              className="rounded-lg bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs space-y-0.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-white font-semibold">
+                  Receiver Name: <span className="text-pink-300">{ch.recipient_name}</span>
+                </span>
+                <span className="font-mono text-emerald-300 font-semibold">{ch.mpesa_phone}</span>
+              </div>
+              {ch.instructions && <p className="text-[11px] text-slate-400">{ch.instructions}</p>}
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Request Form */}
       <form
         onSubmit={handleCreateIntro}
         className="rounded-xl bg-[#070a18] border border-purple-500/25 p-4 space-y-3.5"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-white font-semibold">
-            <Send className="h-4 w-4 text-pink-400" />
-            <span>Request Admin-Assisted Introduction</span>
-          </div>
-          <span className="text-[11px] rounded-full bg-purple-950/80 border border-purple-500/30 px-2.5 py-0.5 text-purple-200">
-            Manual M-Pesa • KES 50
-          </span>
+        <div className="flex items-center gap-2 text-white font-semibold">
+          <Send className="h-4 w-4 text-pink-400" />
+          <span>Request Admin-Assisted Introduction</span>
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed">
@@ -258,7 +356,7 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
         </button>
       </form>
 
-      {/* Student's Requests */}
+      {/* Student's Requests & Approved Contact Reveal */}
       <div className="space-y-2.5">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
           Your Introduction Activity
@@ -274,10 +372,11 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
             const otherId = req.requester_id === user.id ? req.target_id : req.requester_id;
             const otherMember = memberNameMap[otherId];
             const directionLabel = req.requester_id === user.id ? 'Sent to' : 'Introduction regarding';
+            const isApproved = req.status === 'approved';
             return (
               <div
                 key={req.id}
-                className="rounded-xl bg-[#070a18] border border-slate-800 p-3.5 space-y-1.5"
+                className="rounded-xl bg-[#070a18] border border-slate-800 p-3.5 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-white">
@@ -292,6 +391,32 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
                   </span>
                 </div>
                 <p className="text-xs text-slate-300">&ldquo;{req.intro_message}&rdquo;</p>
+
+                {isApproved && otherMember && (
+                  <div className="rounded-lg bg-emerald-950/30 border border-emerald-500/30 p-2.5 text-xs space-y-1">
+                    <p className="text-[11px] font-semibold text-emerald-300">
+                      Approved Connection — Verified Campus Contact
+                    </p>
+                    {otherMember.whatsapp_phone && (
+                      <p className="text-white flex items-center gap-1.5">
+                        <PhoneCall className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>{otherMember.whatsapp_phone}</span>
+                      </p>
+                    )}
+                    {otherMember.kyu_email && (
+                      <p className="text-slate-300 flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5 text-purple-300" />
+                        <span>{otherMember.kyu_email}</span>
+                      </p>
+                    )}
+                    {!otherMember.whatsapp_phone && !otherMember.kyu_email && (
+                      <p className="text-[11px] text-slate-300">
+                        Approved by admin. Coordinate safely via campus channels.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-0.5">
                   {req.mpesa_code && (
                     <span className="inline-flex items-center gap-1 text-purple-300">
@@ -306,79 +431,169 @@ export default function IntroductionsHub({ members = [], preselectedTargetId = '
         )}
       </div>
 
-      {/* Admin Moderation Queue */}
+      {/* Admin Controls */}
       {isAdmin && (
-        <div className="space-y-3 pt-2 border-t border-slate-800">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-pink-400">
-            <ShieldCheck className="h-4 w-4" />
-            <span>Admin Review Queue ({adminQueue.length})</span>
-          </div>
+        <div className="space-y-4 pt-2 border-t border-slate-800">
+          <form
+            onSubmit={handleAddPaymentChannel}
+            className="rounded-xl bg-[#070a18] border border-purple-500/30 p-4 space-y-3"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-pink-400">
+              <Wallet className="h-4 w-4" />
+              <span>Admin M-Pesa Numbers &amp; Names</span>
+            </div>
 
-          {adminQueue.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-xl bg-[#070a18] border border-purple-500/30 p-3.5 space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-white font-medium">
-                  {memberNameMap[item.requester_id]?.full_name || item.requester_id.slice(0, 8)} →{' '}
-                  {memberNameMap[item.target_id]?.full_name || item.target_id.slice(0, 8)}
-                </span>
-                <span className="text-[11px] text-purple-300">{item.status}</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-slate-300 mb-1">Registered M-Pesa Name</label>
+                <input
+                  type="text"
+                  required
+                  value={channelName}
+                  onChange={(e) => setChannelName(e.target.value)}
+                  placeholder="e.g., Austine Otieno"
+                  className="w-full rounded-xl bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs text-white focus:border-purple-500 focus:outline-none"
+                />
               </div>
-              <p className="text-xs text-slate-300">{item.intro_message}</p>
-              <p className="text-[11px] text-slate-400">
-                M-Pesa Code: <strong className="text-white">{item.mpesa_code || 'None'}</strong> •
-                Phone: <strong className="text-white">{item.mpesa_phone || 'N/A'}</strong> • KES{' '}
-                {item.amount_kes}
-              </p>
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleAdminDecision(item.id, 'approved')}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 px-3 py-1 text-xs font-medium text-white transition cursor-pointer"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAdminDecision(item.id, 'declined')}
-                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white transition cursor-pointer"
-                >
-                  <XCircle className="h-3.5 w-3.5" /> Decline
-                </button>
+              <div>
+                <label className="block text-[11px] text-slate-300 mb-1">M-Pesa Phone Number</label>
+                <input
+                  type="tel"
+                  required
+                  value={channelPhone}
+                  onChange={(e) => setChannelPhone(e.target.value)}
+                  placeholder="0717578720"
+                  className="w-full rounded-xl bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs text-white focus:border-purple-500 focus:outline-none"
+                />
               </div>
             </div>
-          ))}
 
-          {adminReports.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-rose-400">
-                Safety Reports ({adminReports.length})
+            <div>
+              <label className="block text-[11px] text-slate-300 mb-1">Payment Note</label>
+              <input
+                type="text"
+                value={channelNote}
+                onChange={(e) => setChannelNote(e.target.value)}
+                className="w-full rounded-xl bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs text-white focus:border-purple-500 focus:outline-none"
+              />
+            </div>
+
+            {channelFeedback && (
+              <p
+                className={`text-xs ${
+                  channelFeedback.type === 'success' ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+              >
+                {channelFeedback.text}
               </p>
-              {adminReports.map((rep) => (
+            )}
+
+            <button
+              type="submit"
+              disabled={savingChannel}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {savingChannel ? 'Saving...' : 'Save Admin M-Pesa Channel'}
+            </button>
+
+            <div className="space-y-1.5 pt-1">
+              {paymentChannels.map((ch) => (
                 <div
-                  key={rep.id}
-                  className="rounded-xl bg-[#070a18] border border-rose-500/30 p-3 text-xs space-y-1.5"
+                  key={ch.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-white">{rep.reason}</span>
-                    <span className="text-[11px] text-amber-300">{rep.status}</span>
+                  <div>
+                    <span className="font-semibold text-white">{ch.recipient_name}</span>{' '}
+                    <span className="font-mono text-emerald-300">({ch.mpesa_phone})</span>
                   </div>
-                  {rep.details && <p className="text-slate-300">{rep.details}</p>}
-                  {rep.status !== 'resolved' && (
+                  {ch.id !== 'default-austine' && (
                     <button
                       type="button"
-                      onClick={() => handleResolveReport(rep.id)}
-                      className="rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-[11px] text-white transition cursor-pointer"
+                      onClick={() => handleDeleteChannel(ch.id)}
+                      className="text-slate-400 hover:text-rose-400 p-1 transition cursor-pointer"
+                      title="Remove channel"
                     >
-                      Mark Resolved
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
               ))}
             </div>
-          )}
+          </form>
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-pink-400">
+              <ShieldCheck className="h-4 w-4" />
+              <span>Admin Review Queue ({adminQueue.length})</span>
+            </div>
+
+            {adminQueue.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl bg-[#070a18] border border-purple-500/30 p-3.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-white font-medium">
+                    {memberNameMap[item.requester_id]?.full_name || item.requester_id.slice(0, 8)} →{' '}
+                    {memberNameMap[item.target_id]?.full_name || item.target_id.slice(0, 8)}
+                  </span>
+                  <span className="text-[11px] text-purple-300">{item.status}</span>
+                </div>
+                <p className="text-xs text-slate-300">{item.intro_message}</p>
+                <p className="text-[11px] text-slate-400">
+                  M-Pesa Code: <strong className="text-white">{item.mpesa_code || 'None'}</strong> •
+                  Phone: <strong className="text-white">{item.mpesa_phone || 'N/A'}</strong> • KES{' '}
+                  {item.amount_kes}
+                </p>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleAdminDecision(item.id, 'approved')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 px-3 py-1 text-xs font-medium text-white transition cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAdminDecision(item.id, 'declined')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 px-3 py-1 text-xs font-medium text-white transition cursor-pointer"
+                  >
+                    <XCircle className="h-3.5 w-3.5" /> Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {adminReports.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-rose-400">
+                  Safety Reports ({adminReports.length})
+                </p>
+                {adminReports.map((rep) => (
+                  <div
+                    key={rep.id}
+                    className="rounded-xl bg-[#070a18] border border-rose-500/30 p-3 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-white">{rep.reason}</span>
+                      <span className="text-[11px] text-amber-300">{rep.status}</span>
+                    </div>
+                    {rep.details && <p className="text-slate-300">{rep.details}</p>}
+                    {rep.status !== 'resolved' && (
+                      <button
+                        type="button"
+                        onClick={() => handleResolveReport(rep.id)}
+                        className="rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-[11px] text-white transition cursor-pointer"
+                      >
+                        Mark Resolved
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

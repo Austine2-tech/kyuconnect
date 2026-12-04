@@ -13,6 +13,10 @@
 - **Status:** Completed
 - **Notes:** Executed 01_kyu_connect_phase1_schema in Supabase SQL Editor, saved supabase/schema.sql, built AuthContext with @kyu.ac.ke and 18+ age checks, and added student profile setup and campus directory views.
 
-### Phase 2 - Step 02.01: Admin-Assisted Introductions, Manual M-Pesa & Safety Reports
+### Phase 2 - Steps 02.01 to 02.02: Admin-Assisted Introductions, Manual M-Pesa & Safety Reports
 - **Status:** Completed
-- **Notes:** Built IntroductionsHub.jsx (KES 50 manual M-Pesa code/phone submission, request status tracking, and admin approval/decline queue) and SafetyReportModal.jsx.
+- **Notes:** Built IntroductionsHub.jsx (KES 50 manual M-Pesa code/phone submission, Austine Otieno / 0717578720 receiver display, multi-admin M-Pesa channel management via admin_payment_channels, request status tracking, and admin approval/decline queue) and SafetyReportModal.jsx.
+
+### Phase 3 - Step 03.01: Approved Connection Contact Reveal & Directory Search
+- **Status:** Completed
+- **Notes:** Added WhatsApp/phone contact field in ProfileSetup.jsx (revealed only on approved introductions), directory search filtering by name/course/school/interest, and approved contact reveal cards in IntroductionsHub.jsx.
