@@ -1,22 +1,18 @@
-﻿# KYU CONNECT - Development Progress
+# KYU CONNECT - Development Progress
 
 - **Project:** KYU CONNECT ("Meet. Connect. Explore.")
-- **Stack:** React.js, JavaScript, Tailwind CSS, Supabase (PostgreSQL, Auth, Realtime, Storage), Netlify, Git & GitHub
+- **Stack:** React.js, JavaScript, Tailwind CSS v4, Supabase (PostgreSQL, Auth, Realtime, Storage), Netlify, Git & GitHub
 
 ## Completed Steps
 
-### Phase 0 - Step 00.01: Development tools
+### Phase 0 - Steps 00.01 to 00.05: Environment & Supabase Setup
 - **Status:** Completed
-- **Notes:** Verified Node.js v20.20.1, npm 10.8.2, and Git 2.51.0.windows.2 in Windows PowerShell; GitHub, Supabase, and Netlify accounts confirmed.
-- **Files created:** None
-- **Files modified:** None
-- **Database changes:** None
-- **Outstanding issues:** None
+- **Notes:** Set up Node/npm/Git, Git repository, Supabase project, Vite + Tailwind CSS v4 + Supabase client, and Kilele Tuition Block campus banner on http://localhost:5173/.
 
-### Phase 0 - Step 00.02: Project folder and Git
+### Phase 1 - Steps 01.01 to 01.03: Schema, Auth, 18+ Guardrail & Student Profiles
 - **Status:** Completed
-- **Notes:** Initialized Git repository on branch main, created .gitignore and KYU_CONNECT_PROGRESS.md.
-- **Files created:** .gitignore, KYU_CONNECT_PROGRESS.md
-- **Files modified:** None
-- **Database changes:** None
-- **Outstanding issues:** Remote GitHub origin not linked yet.
+- **Notes:** Executed 01_kyu_connect_phase1_schema in Supabase SQL Editor, saved supabase/schema.sql, built AuthContext with @kyu.ac.ke and 18+ age checks, and added student profile setup and campus directory views.
+
+### Phase 2 - Step 02.01: Admin-Assisted Introductions, Manual M-Pesa & Safety Reports
+- **Status:** Completed
+- **Notes:** Built IntroductionsHub.jsx (KES 50 manual M-Pesa code/phone submission, request status tracking, and admin approval/decline queue) and SafetyReportModal.jsx.
