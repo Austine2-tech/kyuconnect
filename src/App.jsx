@@ -515,7 +515,7 @@ function CampusDirectory({ currentUserId, onRequestIntro, onReportMember, refres
                     ) : (
                       <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                     )}
-                    <span>{typeof feedback?.text === "string" && feedback.text.trim() ? feedback.text : (feedback?.text?.message || "Unable to complete sign up. Please check your details and try again.")}</span>
+                    <span>{(() => { const t = feedback?.text; if (typeof t === 'string' && t.trim() && t.trim() !== '{}') return t; const m = t && typeof t === 'object' ? (t.message || t.error_description || t.msg || t.error) : null; if (typeof m === 'string' && m.trim() && m.trim() !== '{}') return m; return 'Sign-up could not be completed. Please verify your details and try again.'; })()}</span>
                   </div>
                 )}
 
