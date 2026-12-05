@@ -1,16 +1,21 @@
-# React + Vite
+# KYU CONNECT ("Meet. Connect. Explore.")
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A verified, 18+ campus community and admin-assisted introduction platform for **Kirinyaga University** students, built with React, Vite, Tailwind CSS v4, and Supabase.
 
-Currently, two official plugins are available:
+## Key Features
+- **Identity & 18+ Guardrail:** `@kyu.ac.ke` and `@students.kyu.ac.ke` email verification, strict 18+ age validation in both UI and PostgreSQL, and role-based access (`student` vs. `admin`).
+- **Student Profiles & Searchable Directory:** School/faculty, course, year of study, interests, bio, and search filtering across verified campus members.
+- **Admin-Assisted Introductions & Manual M-Pesa Verification:** KES 50 manual M-Pesa payment workflow (default receiver: **Austine Otieno** / `0717578720`) with multi-admin payment channel support and an admin review queue.
+- **Campus Safety & Approved Contact Reveal:** Safety reporting modal for students and contact reveal once an introduction request is approved.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Local Development
 
-## React Compiler
+Install dependencies and start the dev server:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+npm install
+npm run dev
 
-## Expanding the ESLint configuration
+Configure `.env.local` with your Supabase project values:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+VITE_SUPABASE_URL=https://rlwdzsbzqapapifgloib.supabase.co
+VITE_SUPABASE_ANON_KEY=sb_publishable_MKd1WyihO9xtL51GaGH7ew_gzOmBjVU
