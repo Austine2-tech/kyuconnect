@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Heart,
   MessageSquare,
@@ -115,7 +115,7 @@ export default function CampusFeed({ onReportUser }) {
 
       if (uploadError) {
         setPosting(false);
-        setFeedback({ type: 'error', text: `Image upload failed: ${uploadError.message}` });
+        setFeedback({ type: 'error', text: `Image upload failed (${uploadError.message}). Check connection, bucket permissions, or try a smaller image (< 6 MB).` });
         return;
       }
 
@@ -246,7 +246,7 @@ export default function CampusFeed({ onReportUser }) {
 
         {imagePreview && (
           <div className="relative rounded-xl overflow-hidden border border-slate-800 max-h-48">
-            <img src={imagePreview} alt="Upload preview" className="w-full object-cover max-h-48" />
+            <img src={imagePreview} alt="Upload preview" className="w-full object-cover max-h-48"  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.style.display = "none"; }}/>
             <button
               type="button"
               onClick={clearSelectedImage}
@@ -398,7 +398,7 @@ export default function CampusFeed({ onReportUser }) {
                       src={post.image_url}
                       alt="Campus post attachment"
                       className="w-full max-h-64 object-cover"
-                    />
+                     onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.style.display = "none"; }}/>
                   </div>
                 )}
 
