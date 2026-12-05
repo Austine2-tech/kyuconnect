@@ -515,7 +515,7 @@ function CampusDirectory({ currentUserId, onRequestIntro, onReportMember, refres
                     ) : (
                       <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                     )}
-                    <span>{feedback.text}</span>
+                    <span>{typeof feedback?.text === "string" && feedback.text.trim() ? feedback.text : (feedback?.text?.message || "Unable to complete sign up. Please check your details and try again.")}</span>
                   </div>
                 )}
 
