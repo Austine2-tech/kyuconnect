@@ -24,6 +24,7 @@ export function isKyuEmail(emailStr = '') {
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -125,6 +126,69 @@ export function AuthProvider({ children }) {
     return { data, error };
   }
 
+  async function sendPasswordReset(email) {
+    if (!supabase) return { error: { message: 'Supabase client is not configured.' } };
+    const cleanEmail = email.trim().toLowerCase();
+    if (!isKyuEmail(cleanEmail)) {
+      return {
+        error: {
+          message: 'Enter a valid Kirinyaga University email (@kyu.ac.ke or @students.kyu.ac.ke).',
+        },
+      };
+    }
+    return supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: `${window.location.origin}/`,
+    });
+  }
+
+    async function verifySignupOtp(email, token) {
+    if (!supabase) {
+      return { data: null, error: { message: 'Supabase is not configured.' } };
+    }
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanToken = String(token || '').trim();
+    const res = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'signup',
+    });
+    if (!res.error && res.data?.session) {
+      setSession(res.data.session);
+      await fetchProfile(res.data.session.user.id);
+    }
+    return res;
+  }
+
+  async function verifyRecoveryOtp(email, token) {
+    if (!supabase) {
+      return { data: null, error: { message: 'Supabase is not configured.' } };
+    }
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanToken = String(token || '').trim();
+    const res = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'recovery',
+    });
+    if (!res.error) {
+      setIsPasswordRecovery(true);
+      if (res.data?.session) {
+        setSession(res.data.session);
+      }
+    }
+    return res;
+  }
+
+  async function updatePassword(newPassword) {
+    if (!supabase) {
+      return { data: null, error: { message: 'Supabase is not configured.' } };
+    }
+    const res = await supabase.auth.updateUser({ password: newPassword });
+    if (!res.error) {
+      setIsPasswordRecovery(false);
+    }
+    return res;
+  }
   async function signOutStudent() {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -142,6 +206,13 @@ export function AuthProvider({ children }) {
         isSupabaseConfigured,
         signUpStudent,
         signInStudent,
+        sendPasswordReset,
+        
+        verifySignupOtp,
+        verifyRecoveryOtp,
+        updatePassword,
+        isPasswordRecovery,
+        clearPasswordRecovery: () => setIsPasswordRecovery(false),
         signOutStudent,
         refreshProfile: () => (session?.user ? fetchProfile(session.user.id) : null),
       }}
