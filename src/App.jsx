@@ -189,88 +189,41 @@ function CampusDirectory({ currentUserId, onRequestIntro, onReportMember, refres
               </div>
 
               {/* 5-Tab Campus Navigation */}
-              <div className="grid grid-cols-5 gap-1 rounded-xl bg-[#070a18] p-1 border border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('feed')}
-                  className={`inline-flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    activeTab === 'feed'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Newspaper className="h-3.5 w-3.5 shrink-0" /> Feed
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('umalaya')}
-                  className={`inline-flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    activeTab === 'umalaya'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Flame className="h-3.5 w-3.5 shrink-0" /> Umalaya
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('directory')}
-                  className={`inline-flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    activeTab === 'directory'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Users className="h-3.5 w-3.5 shrink-0" /> Directory
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('support')}
-                  className={activeTab === 'support' ? 'bg-fuchsia-600 text-white' : 'text-slate-300 hover:bg-slate-800/70'}
-                >
-                  <LifeBuoy className="h-3.5 w-3.5 shrink-0" /> Support
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('market')}
-                  className={activeTab === 'market' ? 'bg-fuchsia-600 text-white' : 'text-slate-300 hover:bg-slate-800/70'}
-                >
-                  <Store className="h-3.5 w-3.5 shrink-0" /> Market
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('events')}
-                  className={`inline-flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    activeTab === 'events'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <CalendarDays className="h-3.5 w-3.5 shrink-0" /> Events
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('intros')}
-                  className={`inline-flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    activeTab === 'intros'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <HeartHandshake className="h-3.5 w-3.5 shrink-0" /> Intros
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('profile')}
-                  className={`inline-flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    activeTab === 'profile'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <UserCheck className="h-3.5 w-3.5 shrink-0" /> Profile
-                </button>
-              </div>
+                            <nav aria-label="Primary pages" className="rounded-2xl border border-slate-800/90 bg-[#070a18]/90 p-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: 'feed', label: 'Feed', path: '/feed' },
+                    { id: 'umalaya', label: 'Umalaya', path: '/umalaya' },
+                    { id: 'directory', label: 'Directory', path: '/directory' },
+                    { id: 'support', label: 'Support', path: '/support' },
+                    { id: 'market', label: 'Market', path: '/market' },
+                    { id: 'events', label: 'Events', path: '/events' },
+                    { id: 'intros', label: 'Intros', path: '/intros' },
+                    { id: 'profile', label: 'Profile', path: '/profile' },
+                  ].map((item) => {
+                    const active = activeTab === item.id;
+                    return (
+                      <a
+                        key={item.id}
+                        href={item.path}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setActiveTab(item.id);
+                          window.history.pushState({}, '', item.path);
+                        }}
+                        aria-current={active ? 'page' : undefined}
+                        className={`inline-flex items-center justify-center whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                            : 'bg-[#0c1126] text-slate-300 border border-slate-800 hover:border-purple-500/50 hover:text-white'
+                        }`}
+                      >
+                        {item.label}
+                      </a>
+                    );
+                  })}
+                </div>
+              </nav>
 
               {activeTab === 'feed' && (
                 <CampusFeed onReportUser={(member) => setReportingMember(member)} />
