@@ -22,6 +22,20 @@ export function isKyuEmail(emailStr = '') {
   return normalized.endsWith('@kyu.ac.ke') || normalized.endsWith('@students.kyu.ac.ke');
 }
 
+function formatAuthError(err, fallback = 'Unable to complete authentication request. Please try again.') {
+  if (!err) return fallback;
+  if (typeof err === 'string') return err.trim() || fallback;
+  if (typeof err === 'object') {
+    const msg = err.message || err.error_description || err.msg || err.error;
+    if (typeof msg === 'string' && msg.trim()) return msg.trim();
+    try {
+      const raw = JSON.stringify(err);
+      if (raw && raw !== '{}') return raw;
+    } catch {}
+  }
+  return fallback;
+}
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
