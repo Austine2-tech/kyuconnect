@@ -24,14 +24,22 @@ export function isKyuEmail(emailStr = '') {
 
 function formatAuthError(err, fallback = 'Unable to complete authentication request. Please try again.') {
   if (!err) return fallback;
-  if (typeof err === 'string') return err.trim() || fallback;
+  if (typeof err === 'string') {
+    const message = err.trim();
+    return message && message !== '{}' ? message : fallback;
+  }
   if (typeof err === 'object') {
-    const msg = err.message || err.error_description || err.msg || err.error;
-    if (typeof msg === 'string' && msg.trim()) return msg.trim();
-    try {
-      const raw = JSON.stringify(err);
-      if (raw && raw !== '{}') return raw;
-    } catch {}
+    const parts = [
+      err.message,
+      err.error_description,
+      err.msg,
+      err.error,
+      err.details,
+      err.hint,
+    ].filter((part) => typeof part === 'string' && part.trim() && part.trim() !== '{}');
+    if (err.code) parts.push(`[code: ${err.code}]`);
+    if (err.status) parts.push(`[status: ${err.status}]`);
+    if (parts.length > 0) return parts.join(' ');
   }
   return fallback;
 }
@@ -117,18 +125,25 @@ export function AuthProvider({ children }) {
       };
     }
 
-    const { data, error } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: {
-          full_name: fullName.trim(),
-          date_of_birth: dateOfBirth,
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          data: {
+            full_name: fullName.trim(),
+            date_of_birth: dateOfBirth,
+          },
         },
-      },
-    });
+      });
 
-    return { data, error };
+      return {
+        data,
+        error: error ? { message: formatAuthError(error) } : null,
+      };
+    } catch (error) {
+      return { data: null, error: { message: formatAuthError(error) } };
+    }
   }
 
   async function signInStudent({ email, password }) {
