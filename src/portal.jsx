@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ShieldCheck,
   Sparkles,
   MapPin,
   Lock,
-  Phone,
+  Mail,
   User,
   LogOut,
   CheckCircle2,
@@ -13,51 +13,83 @@ import {
 import CampusEventsHub from './components/CampusEventsHub';
 import CampusMarketplaceHub from './components/CampusMarketplaceHub';
 import SupportHub from './components/SupportHub';
-import { useAuth, isValidKenyanPhone, normalizeKenyanPhone } from './context/AuthContext';
+import { useAuth, isValidEmail } from './context/AuthContext';
 import { supabase } from './lib/supabase';
 import ProfileSetup from './components/ProfileSetup';
 import IntroductionsHub from './components/IntroductionsHub';
 import SafetyReportModal from './components/SafetyReportModal';
 import CampusFeed from './components/CampusFeed';
 import UmalayaHub from './components/UmalayaHub';
+import { AdminDashboard } from './components/AdminDashboard';
+
+const PATH_TO_TAB = {
+  '/': 'feed',
+  '/feed': 'feed',
+  '/umalaya': 'umalaya',
+  '/directory': 'directory',
+  '/support': 'support',
+  '/market': 'market',
+  '/events': 'events',
+  '/intros': 'intros',
+  '/profile': 'profile',
+  '/admin': 'admin',
+};
+
+function getTabFromPath(pathname = '/') {
+  const clean = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+  return PATH_TO_TAB[clean] || 'feed';
+}
 
 export function AuthPortal() {
   const {
     user,
     profile,
-    loading,
     signUpStudent,
     signInStudent,
     sendPasswordReset,
-    verifySignupOtp,
-    verifyRecoveryOtp,
     updatePassword,
     isPasswordRecovery,
-    clearPasswordRecovery,
     signOutStudent,
     refreshProfile,
   } = useAuth();
 
   const [mode, setMode] = useState('signup');
-  const [activeTab, setActiveTab] = useState('feed');
+  const [activeTab, setActiveTab] = useState(() =>
+    typeof window !== 'undefined' ? getTabFromPath(window.location.pathname) : 'feed'
+  );
   const [directoryMembers, setDirectoryMembers] = useState([]);
   const [selectedIntroTarget, setSelectedIntroTarget] = useState('');
   const [reportingMember, setReportingMember] = useState(null);
   const [dirVersion, setDirVersion] = useState(0);
 
   const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [authView, setAuthView] = useState('form');
-  const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [heroImgError, setHeroImgError] = useState(false);
 
-  const phoneIsValid = isValidKenyanPhone(phone);
-  const normalizedPhone = normalizeKenyanPhone(phone);
+  const normalizedEmail = email.trim().toLowerCase();
+  const emailIsValid = isValidEmail(normalizedEmail);
+  const isAdmin = profile?.role === 'admin';
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveTab(getTabFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  function navigateToTab(tabId, path) {
+    setActiveTab(tabId);
+    if (path && typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+  }
 
   useEffect(() => {
     if (!supabase || !user) return;
@@ -68,21 +100,22 @@ export function AuthPortal() {
       .then(({ data }) => setDirectoryMembers(data || []));
   }, [user, dirVersion]);
 
-  async function handleSendRecoveryOtp() {
+  async function handleSendPasswordReset() {
     setFeedback(null);
-    if (!phoneIsValid) {
-      setFeedback({ type: 'error', text: 'Enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678).' });
+    if (!emailIsValid) {
+      setFeedback({ type: 'error', text: 'Enter a valid email address.' });
       return;
     }
     setSubmitting(true);
-    const result = await sendPasswordReset(phone);
+    const result = await sendPasswordReset(normalizedEmail);
     setSubmitting(false);
     if (result.error) {
       setFeedback({ type: 'error', text: result.error.message });
     } else {
-      setAuthView('recovery-otp');
-      setOtpCode('');
-      setFeedback({ type: 'success', text: `6-digit recovery OTP sent via SMS to ${normalizedPhone}.` });
+      setFeedback({
+        type: 'success',
+        text: `Password reset link sent to ${normalizedEmail}. Check your inbox.`,
+      });
     }
   }
 
@@ -114,57 +147,21 @@ export function AuthPortal() {
       return;
     }
 
-    if (!phoneIsValid) {
-      setFeedback({ type: 'error', text: 'Enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678).' });
+    if (!emailIsValid) {
+      setFeedback({ type: 'error', text: 'Enter a valid email address (any email domain is allowed).' });
       return;
     }
 
     if (authView === 'forgot') {
-      await handleSendRecoveryOtp();
-      return;
-    }
-
-    if (authView === 'signup-otp') {
-      if (otpCode.trim().length < 4) {
-        setFeedback({ type: 'error', text: 'Enter the 6-digit SMS OTP code sent to your phone.' });
-        return;
-      }
-      setSubmitting(true);
-      const res = await verifySignupOtp(phone, otpCode);
-      setSubmitting(false);
-      if (res.error) {
-        setFeedback({ type: 'error', text: res.error.message });
-        return;
-      }
-      setOtpCode('');
-      setAuthView('form');
-      setFeedback({ type: 'success', text: 'Phone number verified! Welcome to KYU CONNECT.' });
-      return;
-    }
-
-    if (authView === 'recovery-otp') {
-      if (otpCode.trim().length < 4) {
-        setFeedback({ type: 'error', text: 'Enter the 6-digit recovery OTP sent to your phone.' });
-        return;
-      }
-      setSubmitting(true);
-      const res = await verifyRecoveryOtp(phone, otpCode);
-      setSubmitting(false);
-      if (res.error) {
-        setFeedback({ type: 'error', text: res.error.message });
-        return;
-      }
-      setOtpCode('');
-      setAuthView('set-password');
-      setFeedback({ type: 'success', text: 'Phone verified! Enter your new password below.' });
+      await handleSendPasswordReset();
       return;
     }
 
     setSubmitting(true);
     const result =
       mode === 'signup'
-        ? await signUpStudent({ fullName, phone, password })
-        : await signInStudent({ phone, password });
+        ? await signUpStudent({ fullName, email: normalizedEmail, password })
+        : await signInStudent({ email: normalizedEmail, password });
     setSubmitting(false);
 
     if (result.error) {
@@ -174,19 +171,32 @@ export function AuthPortal() {
 
     if (mode === 'signup') {
       if (result.data?.session) {
-        setFeedback({ type: 'success', text: 'Account created and verified! Complete your student profile below.' });
-      } else {
-        setAuthView('signup-otp');
-        setOtpCode('');
         setFeedback({
           type: 'success',
-          text: `6-digit verification OTP sent via SMS to ${normalizedPhone}. Enter it below to activate your account.`,
+          text: 'Account created! Complete your campus profile below.',
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          text: `Account registered for ${normalizedEmail}. If email confirmation is enabled in Supabase, check your inbox, or switch to Sign In.`,
         });
       }
     }
   }
 
   const showActiveSession = Boolean(user) && !isPasswordRecovery && authView !== 'set-password';
+
+  const navItems = [
+    { id: 'feed', label: 'Feed', path: '/feed' },
+    { id: 'umalaya', label: 'Umalaya', path: '/umalaya' },
+    { id: 'directory', label: 'Directory', path: '/directory' },
+    { id: 'support', label: 'Support', path: '/support' },
+    { id: 'market', label: 'Market', path: '/market' },
+    { id: 'events', label: 'Events', path: '/events' },
+    { id: 'intros', label: 'Intros', path: '/intros' },
+    { id: 'profile', label: 'Profile', path: '/profile' },
+    ...(isAdmin ? [{ id: 'admin', label: 'Admin', path: '/admin' }] : []),
+  ];
 
   return (
     <main className="relative min-h-screen bg-[#060813] text-slate-100 flex items-center justify-center py-8 px-4 sm:px-6 overflow-x-hidden">
@@ -200,7 +210,7 @@ export function AuthPortal() {
       )}
       <div className="fixed inset-0 bg-gradient-to-b from-[#060813]/80 via-[#060813]/85 to-[#060813] pointer-events-none" />
 
-      <div className="relative z-10 max-w-xl w-full rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md overflow-hidden shadow-2xl shadow-purple-950/50">
+      <div className="relative z-10 max-w-xl w-full rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md overflow-hidden shadow-2xl">
         <div className="relative h-28 w-full bg-gradient-to-r from-purple-900/80 via-[#15193b] to-pink-900/70 overflow-hidden">
           {!heroImgError && (
             <img
@@ -219,68 +229,52 @@ export function AuthPortal() {
         <div className="p-6 sm:p-7 -mt-6 relative">
           <div className="flex items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-3">
-              <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-600/30">
-                <Sparkles className="h-6 w-6 text-white" />
+              <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-600/30 shrink-0">
+                <Sparkles className="h-5 w-5 text-white" />
               </div>
               <div>
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">KYU CONNECT</h1>
-                <p className="text-xs uppercase tracking-widest text-pink-400">Meet. Connect. Explore.</p>
+                <h1 className="text-xl font-bold tracking-tight text-white">KYU CONNECT</h1>
+                <p className="text-xs text-slate-400">Campus community, feed, intros &amp; more</p>
               </div>
             </div>
-
 
             {user && (
               <button
                 type="button"
-                onClick={() => {
-                  clearPasswordRecovery();
-                  setAuthView('form');
-                  signOutStudent();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#070a18] px-3 py-1.5 text-xs text-slate-300 hover:border-pink-500/50 hover:text-white transition cursor-pointer"
+                onClick={signOutStudent}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#070a18] px-3 py-1.5 text-xs text-slate-300 hover:text-white hover:border-slate-500 transition cursor-pointer"
               >
                 <LogOut className="h-3.5 w-3.5" /> Sign Out
               </button>
             )}
           </div>
 
-          {loading ? (
-            <div className="py-10 text-center text-sm text-purple-300">Checking campus session...</div>
-          ) : showActiveSession ? (
+          {showActiveSession ? (
             <div className="space-y-4">
               <div className="rounded-xl bg-[#070a18] border border-emerald-500/30 px-4 py-3 flex items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5 text-emerald-400 font-semibold text-xs">
                     <ShieldCheck className="h-4 w-4" />
                     <span>
-                      {profile?.role === 'admin'
+                      {isAdmin
                         ? 'KyU CONNECT Admin'
                         : profile?.is_kyu_verified
                         ? 'Verified KyU Student'
-                        : 'Verified Campus Member'}
+                        : 'Campus Member'}
                     </span>
                   </div>
                   <p className="text-sm text-white font-medium mt-0.5">
-                    {profile?.full_name || user.user_metadata?.full_name || 'KyU Student'}
+                    {profile?.full_name || user.user_metadata?.full_name || 'Campus Member'}
                   </p>
                 </div>
-                <span className="text-[11px] font-mono text-purple-300">
-                  {profile?.user_code ? `ID: ${profile.user_code}` : profile?.phone || 'Verified Phone'}
+                <span className="text-[11px] font-mono text-purple-300 truncate max-w-[180px]">
+                  {profile?.user_code ? `ID: ${profile.user_code}` : user.email || ''}
                 </span>
               </div>
 
               <nav aria-label="Primary pages" className="rounded-2xl border border-slate-800/90 bg-[#070a18]/90 p-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  {[
-                    { id: 'feed', label: 'Feed', path: '/feed' },
-                    { id: 'umalaya', label: 'Umalaya', path: '/umalaya' },
-                    { id: 'directory', label: 'Directory', path: '/directory' },
-                    { id: 'support', label: 'Support', path: '/support' },
-                    { id: 'market', label: 'Market', path: '/market' },
-                    { id: 'events', label: 'Events', path: '/events' },
-                    { id: 'intros', label: 'Intros', path: '/intros' },
-                    { id: 'profile', label: 'Profile', path: '/profile' },
-                  ].map((item) => {
+                  {navItems.map((item) => {
                     const active = activeTab === item.id;
                     return (
                       <a
@@ -288,8 +282,7 @@ export function AuthPortal() {
                         href={item.path}
                         onClick={(e) => {
                           e.preventDefault();
-                          setActiveTab(item.id);
-                          window.history.pushState({}, '', item.path);
+                          navigateToTab(item.id, item.path);
                         }}
                         aria-current={active ? 'page' : undefined}
                         className={`inline-flex items-center justify-center whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
@@ -310,7 +303,7 @@ export function AuthPortal() {
                 <UmalayaHub
                   onProceedToIntro={(partnerId) => {
                     setSelectedIntroTarget(partnerId);
-                    setActiveTab('intros');
+                    navigateToTab('intros', '/intros');
                   }}
                   onReportUser={(member) => setReportingMember(member)}
                 />
@@ -325,7 +318,7 @@ export function AuthPortal() {
                         type="button"
                         onClick={() => {
                           setSelectedIntroTarget(m.id);
-                          setActiveTab('intros');
+                          navigateToTab('intros', '/intros');
                         }}
                         className="text-pink-400 hover:underline cursor-pointer"
                       >
@@ -349,7 +342,20 @@ export function AuthPortal() {
                   }}
                 />
               )}
+              {activeTab === 'admin' && (
+                <AdminDashboard
+                  currentUser={user}
+                  profile={profile}
+                  onBackToFeed={() => navigateToTab('feed', '/feed')}
+                />
+              )}
             </div>
+          ) : activeTab === 'admin' ? (
+            <AdminDashboard
+              currentUser={user}
+              profile={profile}
+              onBackToFeed={() => navigateToTab('feed', '/feed')}
+            />
           ) : (
             <>
               {!isPasswordRecovery && authView !== 'set-password' && (
@@ -382,7 +388,7 @@ export function AuthPortal() {
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    Student Login
+                    Member Login
                   </button>
                 </div>
               )}
@@ -407,23 +413,21 @@ export function AuthPortal() {
 
                 {!isPasswordRecovery && authView !== 'set-password' && (
                   <div>
-                    <label className="block text-xs text-slate-300 mb-1">Kenyan Phone Number (SMS OTP)</label>
+                    <label className="block text-xs text-slate-300 mb-1">Email Address</label>
                     <div className="relative">
-                      <Phone className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                      <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
                       <input
-                        type="tel"
+                        type="email"
                         required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="0712345678 or +254712345678"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
                         className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
                       />
                     </div>
-                    {phone.length > 0 && (
-                      <p className={`text-[11px] mt-1 ${phoneIsValid ? 'text-emerald-400' : 'text-amber-400'}`}>
-                        {phoneIsValid
-                          ? `SMS format ready: ${normalizedPhone}`
-                          : 'Use a valid Safaricom/Airtel number (e.g., 07XXXXXXXX or 01XXXXXXXX)'}
+                    {email.length > 0 && !emailIsValid && (
+                      <p className="text-[11px] mt-1 text-amber-400">
+                        Enter a valid email address (any email provider is allowed).
                       </p>
                     )}
                   </div>
@@ -437,10 +441,10 @@ export function AuthPortal() {
                       <input
                         type="password"
                         required
-                        minLength={8}
+                        minLength={6}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 8 characters"
+                        placeholder="At least 6 characters"
                         className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
                       />
                     </div>
@@ -471,63 +475,17 @@ export function AuthPortal() {
                   </div>
                 )}
 
-                {(authView === 'signup-otp' || authView === 'recovery-otp') && (
-                  <div className="space-y-2.5 rounded-xl border border-purple-500/30 bg-[#070a18] p-3.5">
-                    <label className="block text-xs font-semibold text-purple-200">
-                      {authView === 'signup-otp' ? '6-Digit SMS Verification Code' : '6-Digit SMS Recovery Code'}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      placeholder="Enter 6-digit OTP code"
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                      className="w-full rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-sm font-mono tracking-widest text-white focus:border-pink-500 focus:outline-none"
-                    />
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>Sent to {normalizedPhone || 'your phone'}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAuthView('form');
-                          setOtpCode('');
-                          setFeedback(null);
-                        }}
-                        className="text-pink-400 hover:underline cursor-pointer"
-                      >
-                        Back
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {!isPasswordRecovery && authView !== 'set-password' && (
-                  <div className="flex items-center justify-between text-xs">
-                    {mode === 'login' ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAuthView(authView === 'forgot' ? 'form' : 'forgot');
-                          setFeedback(null);
-                        }}
-                        className="text-pink-400 hover:underline cursor-pointer"
-                      >
-                        {authView === 'forgot' ? 'Back to password sign in' : 'Forgot password? (SMS OTP)'}
-                      </button>
-                    ) : (
-                      <span />
-                    )}
+                {!isPasswordRecovery && authView !== 'set-password' && mode === 'login' && (
+                  <div className="flex items-center justify-end text-xs">
                     <button
                       type="button"
                       onClick={() => {
-                        setAuthView(authView === 'signup-otp' ? 'form' : 'signup-otp');
+                        setAuthView(authView === 'forgot' ? 'form' : 'forgot');
                         setFeedback(null);
                       }}
-                      className="text-purple-300 hover:underline cursor-pointer"
+                      className="text-pink-400 hover:underline cursor-pointer"
                     >
-                      {authView === 'signup-otp' ? 'Back to registration' : 'Have an SMS OTP?'}
+                      {authView === 'forgot' ? 'Back to password sign in' : 'Forgot password?'}
                     </button>
                   </div>
                 )}
@@ -558,14 +516,10 @@ export function AuthPortal() {
                     ? 'Processing...'
                     : isPasswordRecovery || authView === 'set-password'
                     ? 'Save New Password'
-                    : authView === 'signup-otp'
-                    ? 'Verify SMS OTP & Activate Account'
-                    : authView === 'recovery-otp'
-                    ? 'Verify Recovery OTP'
                     : authView === 'forgot'
-                    ? 'Send 6-Digit Recovery OTP'
+                    ? 'Send Password Reset Link'
                     : mode === 'signup'
-                    ? 'Send SMS OTP & Create Account'
+                    ? 'Create Account with Email'
                     : 'Sign In to KYU CONNECT'}
                 </button>
               </form>

@@ -1,20 +1,11 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+﻿import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 const AuthContext = createContext(null);
 
-export function normalizeKenyanPhone(phoneStr = '') {
-  const cleaned = String(phoneStr || '').replace(/[\s\-()]/g, '').trim();
-  if (!cleaned) return '';
-  if (/^\+254[17]\d{8}$/.test(cleaned)) return cleaned;
-  if (/^254[17]\d{8}$/.test(cleaned)) return `+${cleaned}`;
-  if (/^0[17]\d{8}$/.test(cleaned)) return `+254${cleaned.slice(1)}`;
-  if (/^[17]\d{8}$/.test(cleaned)) return `+254${cleaned}`;
-  return '';
-}
-
-export function isValidKenyanPhone(phoneStr = '') {
-  return Boolean(normalizeKenyanPhone(phoneStr));
+export function isValidEmail(emailStr = '') {
+  const cleaned = String(emailStr || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned);
 }
 
 function formatAuthError(err, fallback = 'Unable to complete authentication request. Please try again.') {
@@ -55,7 +46,6 @@ export function AuthProvider({ children }) {
       .select('*')
       .eq('id', userId)
       .single();
-
     if (!error && data) {
       setProfile(data);
       return data;
@@ -83,8 +73,11 @@ export function AuthProvider({ children }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange(async (event, nextSession) => {
       if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
       setSession(nextSession);
       if (nextSession?.user) {
         await fetchProfile(nextSession.user.id);
@@ -100,26 +93,26 @@ export function AuthProvider({ children }) {
     };
   }, [fetchProfile]);
 
-  async function signUpStudent({ fullName, phone, password }) {
+  async function signUpStudent({ fullName, email, password }) {
     if (!supabase) return { error: { message: 'Supabase client is not configured.' } };
 
-    const normalizedPhone = normalizeKenyanPhone(phone);
-    if (!normalizedPhone) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!isValidEmail(normalizedEmail)) {
       return {
         error: {
-          message: 'Enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678).',
+          message: 'Enter a valid email address (any email provider is accepted).',
         },
       };
     }
 
     try {
       const { data, error } = await supabase.auth.signUp({
-        phone: normalizedPhone,
+        email: normalizedEmail,
         password,
         options: {
           data: {
-            full_name: fullName.trim(),
-            phone: normalizedPhone,
+            full_name: String(fullName || '').trim(),
+            email: normalizedEmail,
           },
         },
       });
@@ -133,84 +126,44 @@ export function AuthProvider({ children }) {
     }
   }
 
-  async function signInStudent({ phone, password }) {
+  async function signInStudent({ email, password }) {
     if (!supabase) return { error: { message: 'Supabase client is not configured.' } };
-    const normalizedPhone = normalizeKenyanPhone(phone);
-    if (!normalizedPhone) {
+
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!isValidEmail(normalizedEmail)) {
       return {
         error: {
-          message: 'Enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678).',
+          message: 'Enter a valid email address.',
         },
       };
     }
 
     const { data, error } = await supabase.auth.signInWithPassword({
-      phone: normalizedPhone,
+      email: normalizedEmail,
       password,
     });
     return { data, error: error ? { message: formatAuthError(error) } : null };
   }
 
-  async function sendPasswordReset(phone) {
+  async function sendPasswordReset(email) {
     if (!supabase) return { error: { message: 'Supabase client is not configured.' } };
-    const normalizedPhone = normalizeKenyanPhone(phone);
-    if (!normalizedPhone) {
+
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!isValidEmail(normalizedEmail)) {
       return {
         error: {
-          message: 'Enter a valid Kenyan phone number (e.g., 0712345678 or +254712345678).',
+          message: 'Enter a valid email address to receive a password reset link.',
         },
       };
     }
 
-    const { data, error } = await supabase.auth.signInWithOtp({
-      phone: normalizedPhone,
-      options: { shouldCreateUser: false },
+    const redirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+
+    const { data, error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+      redirectTo,
     });
     return { data, error: error ? { message: formatAuthError(error) } : null };
-  }
-
-  async function verifySignupOtp(phone, token) {
-    if (!supabase) {
-      return { data: null, error: { message: 'Supabase is not configured.' } };
-    }
-    const normalizedPhone = normalizeKenyanPhone(phone);
-    const cleanToken = String(token || '').trim();
-    const res = await supabase.auth.verifyOtp({
-      phone: normalizedPhone,
-      token: cleanToken,
-      type: 'sms',
-    });
-    if (!res.error && res.data?.session) {
-      setSession(res.data.session);
-      await fetchProfile(res.data.session.user.id);
-    }
-    return {
-      ...res,
-      error: res.error ? { message: formatAuthError(res.error) } : null,
-    };
-  }
-
-  async function verifyRecoveryOtp(phone, token) {
-    if (!supabase) {
-      return { data: null, error: { message: 'Supabase is not configured.' } };
-    }
-    const normalizedPhone = normalizeKenyanPhone(phone);
-    const cleanToken = String(token || '').trim();
-    const res = await supabase.auth.verifyOtp({
-      phone: normalizedPhone,
-      token: cleanToken,
-      type: 'sms',
-    });
-    if (!res.error) {
-      setIsPasswordRecovery(true);
-      if (res.data?.session) {
-        setSession(res.data.session);
-      }
-    }
-    return {
-      ...res,
-      error: res.error ? { message: formatAuthError(res.error) } : null,
-    };
   }
 
   async function updatePassword(newPassword) {
@@ -232,6 +185,7 @@ export function AuthProvider({ children }) {
     await supabase.auth.signOut();
     setSession(null);
     setProfile(null);
+    setIsPasswordRecovery(false);
   }
 
   return (
@@ -245,8 +199,6 @@ export function AuthProvider({ children }) {
         signUpStudent,
         signInStudent,
         sendPasswordReset,
-        verifySignupOtp,
-        verifyRecoveryOtp,
         updatePassword,
         isPasswordRecovery,
         clearPasswordRecovery: () => setIsPasswordRecovery(false),
