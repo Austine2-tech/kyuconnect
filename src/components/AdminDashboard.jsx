@@ -1,6 +1,6 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, RefreshCw, Save, ShieldCheck, X } from 'lucide-react';
-import { supabase } from '../lib/supabaseClient';
+import { supabase } from '../lib/supabase';
 
 const STATUS_OPTIONS = ['completed', 'pending', 'reviewed', 'reverted'];
 
