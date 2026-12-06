@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ShoppingBag,
   Plus,
@@ -491,7 +491,6 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
               ref={fileInputRef}
               type="file"
               accept="image/*"
-              capture="environment"
               onChange={(e) => handlePickedFile(e.target.files?.[0])}
               className="hidden"
             />
