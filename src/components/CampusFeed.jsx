@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Heart,
   MessageSquare,
@@ -46,6 +46,9 @@ export default function CampusFeed({ onReportUser }) {
   const [commentDrafts, setCommentDrafts] = useState({});
   const [replyTarget, setReplyTarget] = useState({});
   const [copiedPostId, setCopiedPostId] = useState('');
+  const [sharedLinks, setSharedLinks] = useState({});
+  const [highlightedPostId, setHighlightedPostId] = useState('');
+  const hasScrolledToPostRef = useRef('');
 
   const loadFeed = useCallback(async () => {
     if (!supabase || !user) return;
@@ -189,10 +192,32 @@ export default function CampusFeed({ onReportUser }) {
     if (!error) await loadFeed();
   }
 
-  function handleSharePost(post) {
-    const author = profilesMap[post.author_id];
-    const shareText = `KYU CONNECT — @${author?.username || 'kyu_student'}: "${post.content.slice(0, 140)}" (${window.location.origin})`;
-    navigator.clipboard?.writeText(shareText);
+  async function handleSharePost(post) {
+    const author = profilesById[post.author_id];
+    const url = new URL(window.location.href);
+    url.searchParams.set('post', String(post.id));
+    const postUrl = url.toString();
+    const preview = String(post.content || '').slice(0, 140);
+    const shareMessage = `KYU CONNECT � @${author?.username || 'kyu_student'}: "${preview}" ${postUrl}`;
+
+    setSharedLinks((prev) => ({ ...prev, [post.id]: postUrl }));
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'KYU CONNECT Post',
+          text: `KYU CONNECT � @${author?.username || 'kyu_student'}: "${preview}"`,
+          url: postUrl,
+        });
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          await navigator.clipboard?.writeText(shareMessage);
+        }
+      }
+    } else {
+      await navigator.clipboard?.writeText(shareMessage);
+    }
+
     setCopiedPostId(post.id);
     setTimeout(() => setCopiedPostId(''), 2000);
   }
@@ -212,6 +237,43 @@ export default function CampusFeed({ onReportUser }) {
     }
     return list;
   }, [posts, reactions, comments, sortBy]);
+
+  useEffect(() => {
+    const scrollToLinkedPost = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const hashMatch = window.location.hash.match(/post=([^&]+)/);
+        const rawId = params.get('post') || (hashMatch ? decodeURIComponent(hashMatch[1]) : '');
+        const targetId = String(rawId || '').trim();
+        if (!targetId) return;
+
+        const safeId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+          ? CSS.escape(targetId)
+          : targetId.replace(/["\\]/g, '\\$&');
+        const el = document.querySelector(`[data-post-id="${safeId}"]`);
+        if (el) {
+          if (hasScrolledToPostRef.current !== targetId) {
+            hasScrolledToPostRef.current = targetId;
+          }
+          setHighlightedPostId(targetId);
+          window.setTimeout(() => {
+            setHighlightedPostId((prev) => (prev === targetId ? '' : prev));
+          }, 2500);
+        }
+      } catch {
+        // Ignore malformed URLs or DOM timing issues
+      }
+    };
+
+    const timer = window.setTimeout(scrollToLinkedPost, 150);
+    window.addEventListener('popstate', scrollToLinkedPost);
+    window.addEventListener('hashchange', scrollToLinkedPost);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('popstate', scrollToLinkedPost);
+      window.removeEventListener('hashchange', scrollToLinkedPost);
+    };
+  }, [sortedPosts]);
 
   return (
     <div className="space-y-4 text-sm max-h-[34rem] overflow-y-auto pr-1">
@@ -344,7 +406,7 @@ export default function CampusFeed({ onReportUser }) {
 
             return (
               <article
-                key={post.id}
+                key={post.id} data-post-id={String(post.id)} className={highlightedPostId === String(post.id) ? "ring-2 ring-emerald-400/80 rounded-xl transition" : undefined}
                 className="rounded-xl bg-[#070a18] border border-slate-800 p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -432,8 +494,16 @@ export default function CampusFeed({ onReportUser }) {
                       className="inline-flex items-center gap-1 text-slate-400 hover:text-emerald-300 transition cursor-pointer"
                     >
                       <Share2 className="h-3.5 w-3.5" />
-                      <span>{copiedPostId === post.id ? 'Copied' : 'Share'}</span>
+                      <span>{copiedPostId === post.id ? 'Link copied' : 'Share'}</span>
                     </button>
+                    {sharedLinks[post.id] && (
+                      <a
+                        href={sharedLinks[post.id]}
+                        className="text-xs text-emerald-300 underline underline-offset-2 hover:text-emerald-200 truncate max-w-[220px]"
+                      >
+                        Open post link
+                      </a>
+                    )}
                   </div>
 
                   {post.author_id !== user?.id && author && (
