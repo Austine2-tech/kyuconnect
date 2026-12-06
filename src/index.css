@@ -1,14 +1,252 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 @layer base {
   :root {
     color-scheme: dark;
+
+    /* Shared Dark Navy Foundation */
+    --app-background: #080D19;
+    --app-surface: #111C30;
+    --app-text: #F8FAFC;
+    --app-muted: #94A3B8;
+
+    /* 8 Section Accent Tokens */
+    --feed-accent: #38BDF8;
+    --feed-secondary: #6366F1;
+    --feed-bg: #0B1220;
+    --feed-card: #111C30;
+    --feed-border: #243B55;
+
+    --umalaya-accent: #A78BFA;
+    --umalaya-secondary: #7C3AED;
+    --umalaya-bg: #130D24;
+    --umalaya-card: #211638;
+    --umalaya-border: #49336B;
+
+    --directory-accent: #2DD4BF;
+    --directory-secondary: #06B6D4;
+    --directory-bg: #081C20;
+    --directory-card: #102C30;
+    --directory-border: #245052;
+
+    --support-accent: #FB923C;
+    --support-secondary: #F59E0B;
+    --support-bg: #21160D;
+    --support-card: #302116;
+    --support-border: #65452A;
+
+    --market-accent: #34D399;
+    --market-secondary: #10B981;
+    --market-bg: #081C17;
+    --market-card: #112C23;
+    --market-border: #275542;
+
+    --events-accent: #F472B6;
+    --events-secondary: #FB7185;
+    --events-bg: #210F1B;
+    --events-card: #321627;
+    --events-border: #633047;
+
+    --intros-accent: #FBBF24;
+    --intros-secondary: #D97706;
+    --intros-bg: #20190A;
+    --intros-card: #30250F;
+    --intros-border: #665027;
+
+    --profile-accent: #818CF8;
+    --profile-secondary: #CBD5E1;
+    --profile-bg: #111426;
+    --profile-card: #1C2239;
+    --profile-border: #394467;
+
+    /* Active Section Defaults (Feed) */
+    --section-accent: var(--feed-accent);
+    --section-secondary: var(--feed-secondary);
+    --section-bg: var(--feed-bg);
+    --section-card: var(--feed-card);
+    --section-border: var(--feed-border);
+  }
+
+  /* Per-Section Token Scope */
+  [data-section="feed"] {
+    --section-accent: var(--feed-accent);
+    --section-secondary: var(--feed-secondary);
+    --section-bg: var(--feed-bg);
+    --section-card: var(--feed-card);
+    --section-border: var(--feed-border);
+  }
+
+  [data-section="umalaya"] {
+    --section-accent: var(--umalaya-accent);
+    --section-secondary: var(--umalaya-secondary);
+    --section-bg: var(--umalaya-bg);
+    --section-card: var(--umalaya-card);
+    --section-border: var(--umalaya-border);
+  }
+
+  [data-section="directory"] {
+    --section-accent: var(--directory-accent);
+    --section-secondary: var(--directory-secondary);
+    --section-bg: var(--directory-bg);
+    --section-card: var(--directory-card);
+    --section-border: var(--directory-border);
+  }
+
+  [data-section="support"] {
+    --section-accent: var(--support-accent);
+    --section-secondary: var(--support-secondary);
+    --section-bg: var(--support-bg);
+    --section-card: var(--support-card);
+    --section-border: var(--support-border);
+  }
+
+  [data-section="market"] {
+    --section-accent: var(--market-accent);
+    --section-secondary: var(--market-secondary);
+    --section-bg: var(--market-bg);
+    --section-card: var(--market-card);
+    --section-border: var(--market-border);
+  }
+
+  [data-section="events"] {
+    --section-accent: var(--events-accent);
+    --section-secondary: var(--events-secondary);
+    --section-bg: var(--events-bg);
+    --section-card: var(--events-card);
+    --section-border: var(--events-border);
+  }
+
+  [data-section="intros"] {
+    --section-accent: var(--intros-accent);
+    --section-secondary: var(--intros-secondary);
+    --section-bg: var(--intros-bg);
+    --section-card: var(--intros-card);
+    --section-border: var(--intros-border);
+  }
+
+  [data-section="profile"] {
+    --section-accent: var(--profile-accent);
+    --section-secondary: var(--profile-secondary);
+    --section-bg: var(--profile-bg);
+    --section-card: var(--profile-card);
+    --section-border: var(--profile-border);
   }
 
   body {
     background-color: #060813;
-    color: #f8fafc;
+    color: var(--app-text);
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
+  }
+}
+
+@layer components {
+  .kyu-shell-card {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--section-bg) 88%, rgba(8, 13, 25, 0.92)) 0%,
+      rgba(8, 13, 25, 0.94) 100%
+    );
+    border-color: var(--section-border);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+  }
+
+  .kyu-section-stage {
+    position: relative;
+    border-radius: 1rem;
+    border: 1px solid var(--section-border);
+    background-color: color-mix(in srgb, var(--section-bg) 84%, transparent);
+    padding: 0.875rem;
+    transition: background-color 0.25s ease, border-color 0.25s ease;
+    overflow: hidden;
+  }
+
+  /* Subtle romantic couple backdrop scoped exclusively inside Umalaya */
+  .kyu-section-stage[data-section="umalaya"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(
+        180deg,
+        rgba(19, 13, 36, 0.78) 0%,
+        rgba(33, 22, 56, 0.86) 55%,
+        rgba(19, 13, 36, 0.95) 100%
+      ),
+      url("https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?auto=format&fit=crop&w=1400&q=80");
+    background-size: cover;
+    background-position: center 30%;
+    opacity: 0.55;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .kyu-section-stage > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Normalize nested surface cards inside active sections */
+  .kyu-section-stage .rounded-xl,
+  .kyu-section-stage .rounded-2xl {
+    border-color: var(--section-border);
+  }
+
+  .kyu-section-stage input,
+  .kyu-section-stage textarea,
+  .kyu-section-stage select {
+    background-color: color-mix(in srgb, var(--section-bg) 92%, #050811);
+    border-color: var(--section-border);
+    color: var(--app-text);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .kyu-section-stage input:focus,
+  .kyu-section-stage textarea:focus,
+  .kyu-section-stage select:focus {
+    outline: none;
+    border-color: var(--section-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--section-accent) 28%, transparent);
+  }
+
+  .kyu-nav-pill {
+    border-radius: 0.65rem;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background-color: rgba(11, 18, 32, 0.85);
+    color: #cbd5e1;
+    transition: all 0.2s ease;
+  }
+
+  .kyu-nav-pill:hover {
+    border-color: var(--pill-accent);
+    color: #ffffff;
+    transform: translateY(-1px);
+  }
+
+  .kyu-nav-pill[aria-current="page"] {
+    background: linear-gradient(135deg, var(--pill-accent), var(--pill-secondary));
+    border-color: transparent;
+    color: #060813;
+    font-weight: 700;
+    box-shadow: 0 6px 18px -4px color-mix(in srgb, var(--pill-accent) 55%, transparent);
+  }
+
+  .kyu-nav-pill[data-dark-text="false"][aria-current="page"] {
+    color: #ffffff;
+  }
+
+  .kyu-section-fade {
+    animation: kyuSectionFade 0.22s ease-out;
+  }
+}
+
+@keyframes kyuSectionFade {
+  from {
+    opacity: 0.72;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
