@@ -2,6 +2,10 @@ begin;
 
 do $$
 begin
+  if to_regclass('public.profiles') is null then
+    raise exception 'public.profiles must exist before applying feed_engagement.sql';
+  end if;
+
   if to_regclass('public.posts') is null then
     raise exception 'public.posts must exist before applying feed_engagement.sql';
   end if;
@@ -25,6 +29,15 @@ begin
   end if;
 end;
 $$;
+
+alter table public.profiles
+  add column if not exists avatar_url text;
+
+drop policy if exists "Authors can delete own posts" on public.posts;
+create policy "Authors can delete own posts"
+  on public.posts for delete
+  to authenticated
+  using (author_id = auth.uid() or public.is_admin());
 
 create table if not exists public.post_reposts (
   post_id uuid not null references public.posts(id) on delete cascade,
