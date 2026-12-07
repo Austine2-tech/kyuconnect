@@ -1,11 +1,14 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, RefreshCw, Save, ShieldCheck, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { HiringClearanceAdminQueue } from './HiringHub';
+import { LostAndFoundAdminQueue } from './LostAndFoundHub';
 
 const STATUS_OPTIONS = ['completed', 'pending', 'reviewed', 'reverted'];
 
 export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
   const [logs, setLogs] = useState([]);
+  const [privateProfiles, setPrivateProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -36,38 +39,37 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
     setLoading(true);
     setError('');
 
-    const { data, error: fetchError } = await supabase
-      .from('admin_activity_logs')
-      .select(`
-        id,
-        actor_admin_id,
-        action_type,
-        target_type,
-        target_id,
-        status,
-        notes,
-        created_at,
-        updated_at,
-        actor:profiles!admin_activity_logs_actor_admin_id_fkey (
+    const [logsResult, profilesResult] = await Promise.all([
+      supabase
+        .from('admin_activity_logs')
+        .select(`
           id,
-          full_name,
-          username,
-          user_code,
-          role
-        )
-      `)
-      .order('created_at', { ascending: false });
+          actor_admin_id,
+          action_type,
+          target_type,
+          target_id,
+          status,
+          notes,
+          created_at,
+          updated_at,
+          actor:profiles!admin_activity_logs_actor_admin_id_fkey (id, user_code)
+        `)
+        .order('created_at', { ascending: false }),
+      supabase.rpc('admin_list_private_profiles'),
+    ]);
 
-    if (fetchError) {
-      setError(fetchError.message || 'Failed to load admin activity logs.');
+    if (logsResult.error || profilesResult.error) {
+      const fetchError = logsResult.error || profilesResult.error;
+      setError(fetchError.message || 'Failed to load admin data.');
     } else {
-      setLogs(data || []);
+      setLogs(logsResult.data || []);
+      setPrivateProfiles(profilesResult.data || []);
     }
     setLoading(false);
   }, [currentUser, isAdmin]);
 
   useEffect(() => {
-    loadLogs();
+    Promise.resolve().then(loadLogs);
   }, [loadLogs]);
 
   const handleCreateLog = async (e) => {
@@ -240,6 +242,57 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
         </div>
       )}
 
+      <div className="grid gap-4 xl:grid-cols-2">
+        <LostAndFoundAdminQueue />
+        <HiringClearanceAdminQueue />
+      </div>
+
+      <section className="space-y-3 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
+        <div>
+          <h2 className="text-sm font-semibold text-white">Private Member Information</h2>
+          <p className="mt-1 text-xs text-slate-400">
+            Admin-only account details. Direct messages are not included or readable by admins.
+          </p>
+        </div>
+        <div className="max-h-80 overflow-auto">
+          <table className="w-full min-w-[42rem] text-left text-xs">
+            <thead className="sticky top-0 bg-[#0d1126] text-slate-400">
+              <tr>
+                <th className="px-3 py-2">Anonymous ID</th>
+                <th className="px-3 py-2">Name / Email</th>
+                <th className="px-3 py-2">Registration / Phone</th>
+                <th className="px-3 py-2">Course</th>
+                <th className="px-3 py-2">Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              {privateProfiles.map((member) => (
+                <tr key={member.user_code} className="border-t border-slate-800 text-slate-300">
+                  <td className="px-3 py-2 font-mono text-purple-200">{member.user_code}</td>
+                  <td className="px-3 py-2">
+                    <span className="block text-white">{member.full_name || '—'}</span>
+                    <span className="text-slate-400">{member.kyu_email || '—'}</span>
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="block">{member.registration_number || '—'}</span>
+                    <span className="text-slate-400">{member.whatsapp_phone || '—'}</span>
+                  </td>
+                  <td className="px-3 py-2">{member.course || '—'}</td>
+                  <td className="px-3 py-2">{member.role}</td>
+                </tr>
+              ))}
+              {privateProfiles.length === 0 && !loading && (
+                <tr>
+                  <td colSpan="5" className="px-3 py-4 text-center text-slate-500">
+                    No member profiles found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <form
         onSubmit={handleCreateLog}
         className="rounded-2xl border border-slate-800 bg-[#070a18] p-5 space-y-4"
@@ -332,11 +385,7 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
           <div className="space-y-3">
             {logs.map((item) => {
               const isEditing = editingId === item.id;
-              const actorName =
-                item.actor?.full_name ||
-                item.actor?.username ||
-                item.actor?.user_code ||
-                item.actor_admin_id;
+              const actorName = item.actor?.user_code || item.actor_admin_id;
 
               return (
                 <div
