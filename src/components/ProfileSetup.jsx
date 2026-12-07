@@ -5,6 +5,8 @@ import {
   Save,
   GraduationCap,
   Sparkles,
+  ImagePlus,
+  UserRound,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -27,35 +29,90 @@ const LOOKING_FOR_OPTIONS = [
   'Admin-Assisted Introductions',
 ];
 
+function getStoredAvatarLocation(value) {
+  const legacyBucketMarker = '/storage/v1/object/public/campus-media/';
+  const markerIndex = value.indexOf(legacyBucketMarker);
+  if (markerIndex !== -1) {
+    const encodedPath = value.slice(markerIndex + legacyBucketMarker.length);
+    return {
+      bucket: 'campus-media',
+      path: decodeURIComponent(encodedPath),
+    };
+  }
+  return { bucket: 'profile-photos', path: value };
+}
+
 export default function ProfileSetup({ onSaved }) {
   const { user, profile, refreshProfile } = useAuth();
-  const [fullName, setFullName] = useState('');
-  const [regNumber, setRegNumber] = useState('');
-  const [whatsappPhone, setWhatsappPhone] = useState('');
-  const [schoolFaculty, setSchoolFaculty] = useState(KYU_SCHOOLS[0]);
-  const [course, setCourse] = useState('');
-  const [yearOfStudy, setYearOfStudy] = useState(1);
-  const [gender, setGender] = useState('Prefer not to say');
-  const [lookingFor, setLookingFor] = useState(LOOKING_FOR_OPTIONS[0]);
-  const [interestsInput, setInterestsInput] = useState('');
-  const [bio, setBio] = useState('');
+  const [fullName, setFullName] = useState(() => profile?.full_name || '');
+  const [regNumber, setRegNumber] = useState(() => profile?.registration_number || '');
+  const [whatsappPhone, setWhatsappPhone] = useState(() => profile?.whatsapp_phone || '');
+  const [schoolFaculty, setSchoolFaculty] = useState(() => profile?.school_faculty || KYU_SCHOOLS[0]);
+  const [course, setCourse] = useState(() => profile?.course || '');
+  const [yearOfStudy, setYearOfStudy] = useState(() => profile?.year_of_study || 1);
+  const [gender, setGender] = useState(() => profile?.gender || 'Prefer not to say');
+  const [lookingFor, setLookingFor] = useState(() => profile?.looking_for || LOOKING_FOR_OPTIONS[0]);
+  const [interestsInput, setInterestsInput] = useState(() => (
+    Array.isArray(profile?.interests) ? profile.interests.join(', ') : ''
+  ));
+  const [bio, setBio] = useState(() => profile?.bio || '');
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState('');
+  const [avatarSignedUrl, setAvatarSignedUrl] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
 
+  useEffect(() => () => {
+    if (avatarPreview.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
+  }, [avatarPreview]);
+
   useEffect(() => {
-    if (profile) {
-      setFullName(profile.full_name || '');
-      setRegNumber(profile.registration_number || '');
-      setWhatsappPhone(profile.whatsapp_phone || '');
-      setSchoolFaculty(profile.school_faculty || KYU_SCHOOLS[0]);
-      setCourse(profile.course || '');
-      setYearOfStudy(profile.year_of_study || 1);
-      setGender(profile.gender || 'Prefer not to say');
-      setLookingFor(profile.looking_for || LOOKING_FOR_OPTIONS[0]);
-      setInterestsInput(Array.isArray(profile.interests) ? profile.interests.join(', ') : '');
-      setBio(profile.bio || '');
+    let active = true;
+    async function loadAvatar() {
+      if (!supabase || !profile?.avatar_url) {
+        setAvatarSignedUrl('');
+        return;
+      }
+
+      try {
+        const { bucket, path } = getStoredAvatarLocation(profile.avatar_url);
+        const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 3600);
+        if (error) throw error;
+        if (!data?.signedUrl) throw new Error('Supabase did not return a signed profile photo URL.');
+        if (active) setAvatarSignedUrl(data.signedUrl);
+      } catch (error) {
+        if (active) {
+          setAvatarSignedUrl('');
+          setStatus({ type: 'error', text: error.message || 'Could not load your profile picture.' });
+        }
+      }
     }
-  }, [profile]);
+
+    Promise.resolve().then(loadAvatar);
+    return () => {
+      active = false;
+    };
+  }, [profile?.avatar_url]);
+
+  function handleSelectAvatar(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedTypes.includes(file.type)) {
+      setStatus({ type: 'error', text: 'Choose a JPEG, PNG, WebP, or GIF image.' });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setStatus({ type: 'error', text: 'Profile pictures must be 5 MB or smaller.' });
+      return;
+    }
+
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
+    setStatus(null);
+  }
 
   async function handleSaveProfile(e) {
     e.preventDefault();
@@ -70,6 +127,7 @@ export default function ProfileSetup({ onSaved }) {
       .filter(Boolean)
       .slice(0, 8);
 
+    let uploadedAvatarPath = '';
     try {
       const validation = await validateUserText(
         supabase,
@@ -79,6 +137,31 @@ export default function ProfileSetup({ onSaved }) {
       if (!validation.allowed) {
         setStatus({ type: 'error', text: CONTACT_SHARING_NOTICE });
         return;
+      }
+
+      if (avatarFile) {
+        const extensionByType = {
+          'image/jpeg': 'jpg',
+          'image/png': 'png',
+          'image/webp': 'webp',
+          'image/gif': 'gif',
+        };
+        const uniqueId = globalThis.crypto?.randomUUID?.();
+        if (!uniqueId) throw new Error('This browser cannot securely prepare a profile picture upload.');
+        uploadedAvatarPath = `${user.id}/avatars/${uniqueId}.${extensionByType[avatarFile.type]}`;
+        const { error: uploadError } = await supabase.storage
+          .from('profile-photos')
+          .upload(uploadedAvatarPath, avatarFile, {
+            contentType: avatarFile.type,
+            cacheControl: '3600',
+            upsert: false,
+          });
+        if (uploadError) {
+          if (/row-level security/i.test(uploadError.message || '')) {
+            throw new Error('Profile photo storage is not configured. Run supabase/profile_photos_and_module_repairs.sql in Supabase.');
+          }
+          throw uploadError;
+        }
       }
 
       const { error } = await supabase.rpc('update_my_profile', {
@@ -95,11 +178,61 @@ export default function ProfileSetup({ onSaved }) {
       });
       if (error) throw error;
 
+      if (uploadedAvatarPath) {
+        const { error: avatarError } = await supabase.rpc('update_my_profile_avatar', {
+          p_avatar_path: uploadedAvatarPath,
+        });
+        if (avatarError) throw avatarError;
+
+        const previousAvatar = profile?.avatar_url;
+        const savedAvatarPath = uploadedAvatarPath;
+        uploadedAvatarPath = '';
+        if (previousAvatar) {
+          try {
+            const oldLocation = getStoredAvatarLocation(previousAvatar);
+            if (
+              oldLocation.bucket !== 'profile-photos'
+              || oldLocation.path !== savedAvatarPath
+            ) {
+              const { error: removeError } = await supabase.storage
+                .from(oldLocation.bucket)
+                .remove([oldLocation.path]);
+              if (removeError) console.error('Unable to remove the previous profile picture:', removeError);
+            }
+          } catch (cleanupError) {
+            console.error('Unable to remove the previous profile picture:', cleanupError);
+          }
+        }
+        setAvatarFile(null);
+        setAvatarPreview('');
+      }
+
       await refreshProfile();
-      setStatus({ type: 'success', text: 'Your private account details have been saved.' });
+      setStatus({
+        type: 'success',
+        text: avatarFile
+          ? 'Your private account details and profile picture have been saved.'
+          : 'Your private account details have been saved.',
+      });
       if (onSaved) onSaved();
     } catch (error) {
-      setStatus({ type: 'error', text: error.message || 'Could not save your profile.' });
+      if (uploadedAvatarPath) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from('profile-photos')
+            .remove([uploadedAvatarPath]);
+          if (cleanupError) console.error('Unable to remove the unsaved profile picture:', cleanupError);
+        } catch (cleanupError) {
+          console.error('Unable to remove the unsaved profile picture:', cleanupError);
+        }
+      }
+      const errorMessage = error.message || 'Could not save your profile.';
+      setStatus({
+        type: 'error',
+        text: /failed to fetch/i.test(errorMessage)
+          ? 'Could not reach Supabase. Check your connection, project URL, and whether the deployed site can access Supabase.'
+          : errorMessage,
+      });
     } finally {
       setSaving(false);
     }
@@ -121,6 +254,37 @@ export default function ProfileSetup({ onSaved }) {
             <Sparkles className="h-3 w-3" /> Complete
           </span>
         )}
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#070a18] p-4 sm:flex-row sm:items-center">
+        <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126]">
+          {avatarPreview || avatarSignedUrl ? (
+            <img
+              src={avatarPreview || avatarSignedUrl}
+              alt="Profile picture preview"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <UserRound className="h-9 w-9 text-slate-500" aria-hidden="true" />
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold text-white">Profile Picture</p>
+          <p className="text-xs text-slate-400">
+            Private to your account. JPEG, PNG, WebP, or GIF; maximum 5 MB.
+          </p>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs font-medium text-purple-200 transition hover:border-purple-500/60">
+            <ImagePlus className="h-4 w-4" />
+            {avatarFile || profile?.avatar_url ? 'Change Photo' : 'Choose Photo'}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={handleSelectAvatar}
+              disabled={saving}
+              className="sr-only"
+            />
+          </label>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

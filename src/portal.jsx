@@ -1,7 +1,6 @@
 ﻿import { useEffect, useState } from 'react';
 import {
   ShieldCheck,
-  Sparkles,
   MapPin,
   LayoutDashboard,
   ChevronDown,
@@ -338,6 +337,7 @@ export function AuthPortal() {
     { id: 'market', label: 'Market', path: '/market' },
     { id: 'events', label: 'Events', path: '/events' },
     { id: 'intros', label: 'Intros', path: '/intros' },
+    { id: 'profile', label: 'Profile', path: '/profile' },
     { id: 'messages', label: 'Messages', path: '/messages' },
     { id: 'lost-found', label: 'Lost & Found', path: '/lost-and-found' },
     { id: 'confessions', label: 'Confessions', path: '/confessions' },
@@ -402,7 +402,11 @@ export function AuthPortal() {
           <div className="flex items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-3">
               <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-600/30 shrink-0">
-                <Sparkles className="h-5 w-5 text-white" />
+                <img
+                  src="/kyuconnectprofile.jpg"
+                  alt=""
+                  className="h-full w-full rounded-xl object-cover"
+                />
               </div>
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-white">KYU CONNECT</h1>
@@ -486,12 +490,12 @@ export function AuthPortal() {
                     <nav
                       id="dashboard-module-menu"
                       aria-label="Dashboard modules"
-                      className="absolute left-0 top-full z-30 mt-2 max-h-[calc(100dvh-12rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#090d1f] p-3 shadow-2xl sm:max-h-[70vh]"
+                      className="absolute left-0 top-full z-30 mt-2 max-h-[calc(100dvh-12rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#090d1f] p-3 shadow-2xl sm:max-h-[70vh]"
                     >
                       <h2 className="px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
                         Choose a module
                       </h2>
-                      <div className="space-y-1">
+                      <div className="grid grid-cols-2 gap-1">
                         {navItems.map((item) => {
                           const active = activeTab === item.id;
                           return (
@@ -505,7 +509,7 @@ export function AuthPortal() {
                                 setDashboardOpen(false);
                               }}
                               aria-current={active ? 'page' : undefined}
-                              className={`flex min-h-10 items-center rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+                              className={`flex min-h-9 items-center rounded-lg px-2.5 py-2 text-xs font-medium leading-tight transition cursor-pointer ${
                                 active
                                   ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
                                   : 'text-slate-300 hover:bg-[#151a31] hover:text-white'
@@ -598,6 +602,7 @@ export function AuthPortal() {
               {activeTab === 'trending-movies' && <TrendingMoviesHub />}
               {activeTab === 'profile' && (
                 <ProfileSetup
+                  key={profile?.id || 'profile-loading'}
                   onSaved={() => {
                     refreshProfile();
                     setDirVersion((v) => v + 1);

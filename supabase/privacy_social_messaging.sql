@@ -188,6 +188,36 @@ begin
 end;
 $$;
 
+create or replace function public.validate_profile_avatar_path()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_old_url text;
+  v_user_id uuid := auth.uid();
+begin
+  if tg_op = 'UPDATE' then
+    v_old_url := old.avatar_url;
+  end if;
+  if new.avatar_url is distinct from v_old_url
+     and new.avatar_url is not null
+     and (
+       v_user_id is null
+       or new.id <> v_user_id
+       or new.avatar_url !~ (
+         '^' || v_user_id::text ||
+         '/avatars/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(jpg|png|webp|gif)$'
+       )
+     ) then
+    raise exception using
+      errcode = '22023',
+      message = 'Profile pictures must use your private profile photo storage path.';
+  end if;
+  return new;
+end;
+$$;
+
 alter table public.profiles
   add column if not exists user_code text;
 
@@ -292,9 +322,10 @@ create trigger profiles_reject_contact_sharing
   before insert or update on public.profiles
   for each row execute function public.reject_contact_sharing('bio', 'full_name', 'interests');
 drop trigger if exists profiles_reject_user_media on public.profiles;
-create trigger profiles_reject_user_media
+drop trigger if exists profiles_validate_avatar_path on public.profiles;
+create trigger profiles_validate_avatar_path
   before insert or update on public.profiles
-  for each row execute function public.reject_user_media('avatar_url');
+  for each row execute function public.validate_profile_avatar_path();
 
 do $$
 begin
@@ -930,12 +961,12 @@ do $$
 begin
   if to_regclass('storage.objects') is not null then
     execute 'drop policy if exists "Deny user media bucket access" on storage.objects';
-    execute 'create policy "Deny user media bucket access" on storage.objects as restrictive for all to public using (bucket_id not in (''campus-media'', ''marketplace-images'')) with check (bucket_id not in (''campus-media'', ''marketplace-images''))';
+    execute 'create policy "Deny user media bucket access" on storage.objects as restrictive for all to public using (bucket_id not in (''campus-media'', ''marketplace-images'') or (bucket_id = ''profile-photos'' and (storage.foldername(name))[1] = auth.uid()::text)) with check (bucket_id not in (''campus-media'', ''marketplace-images'') or (bucket_id = ''profile-photos'' and (storage.foldername(name))[1] = auth.uid()::text))';
   end if;
   if to_regclass('storage.buckets') is not null then
     update storage.buckets
     set public = false
-    where id in ('campus-media', 'marketplace-images');
+    where id in ('campus-media', 'marketplace-images', 'profile-photos');
   end if;
 end;
 $$;
