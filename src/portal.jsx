@@ -27,6 +27,8 @@ import LostAndFoundHub from './components/LostAndFoundHub';
 import ConfessionHub from './components/ConfessionHub';
 import HiringHub from './components/HiringHub';
 import TrendingMoviesHub from './components/TrendingMoviesHub';
+import PublicProfileView from './components/PublicProfileView';
+import DirectMessagesHub from './components/DirectMessagesHub';
 
 const PATH_TO_TAB = {
   '/': 'feed',
@@ -38,6 +40,7 @@ const PATH_TO_TAB = {
   '/events': 'events',
   '/intros': 'intros',
   '/profile': 'profile',
+  '/messages': 'messages',
   '/admin': 'admin',
   '/lost-and-found': 'lost-found',
   '/confessions': 'confessions',
@@ -47,6 +50,7 @@ const PATH_TO_TAB = {
 
 function getTabFromPath(pathname = '/') {
   const clean = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+  if (/^\/members\/KYU-[A-Z0-9]{12}$/i.test(clean)) return 'member-profile';
   return PATH_TO_TAB[clean] || 'feed';
 }
 
@@ -70,7 +74,18 @@ export function AuthPortal() {
   );
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [directoryMembers, setDirectoryMembers] = useState([]);
-  const [selectedIntroTarget, setSelectedIntroTarget] = useState('');
+  const [directoryError, setDirectoryError] = useState('');
+  const [selectedProfileCode, setSelectedProfileCode] = useState(() => {
+    const match = typeof window !== 'undefined'
+      ? window.location.pathname.match(/^\/members\/(KYU-[A-Z0-9]{12})$/i)
+      : null;
+    return match?.[1]?.toUpperCase() || '';
+  });
+  const [selectedMessageTarget, setSelectedMessageTarget] = useState(() =>
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('to') || ''
+      : ''
+  );
   const [reportingMember, setReportingMember] = useState(null);
   const [dirVersion, setDirVersion] = useState(0);
 
@@ -94,6 +109,9 @@ export function AuthPortal() {
     const handlePopState = () => {
       setActiveTab(getTabFromPath(window.location.pathname));
       setDashboardOpen(false);
+      const profileMatch = window.location.pathname.match(/^\/members\/(KYU-[A-Z0-9]{12})$/i);
+      setSelectedProfileCode(profileMatch?.[1]?.toUpperCase() || '');
+      setSelectedMessageTarget(new URLSearchParams(window.location.search).get('to') || '');
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -110,10 +128,32 @@ export function AuthPortal() {
     if (!supabase || !user) return;
     supabase
       .from('profiles')
-      .select('id, user_code, username, full_name, course, year_of_study, school_faculty')
+      .select('id, user_code, course, year_of_study, school_faculty, is_kyu_verified')
       .neq('id', user.id)
-      .then(({ data }) => setDirectoryMembers(data || []));
+      .order('user_code')
+      .then(({ data, error }) => {
+        if (error) {
+          setDirectoryMembers([]);
+          setDirectoryError(error.message || 'Could not load the member directory.');
+          return;
+        }
+        setDirectoryError('');
+        setDirectoryMembers(data || []);
+      });
   }, [user, dirVersion]);
+
+  function navigateToMember(userCode) {
+    const normalizedCode = String(userCode || '').trim().toUpperCase();
+    if (!/^KYU-[A-Z0-9]{12}$/.test(normalizedCode)) return;
+    setSelectedProfileCode(normalizedCode);
+    navigateToTab('member-profile', `/members/${normalizedCode}`);
+  }
+
+  function openMessage(userCode) {
+    const normalizedCode = String(userCode || '').trim().toUpperCase();
+    setSelectedMessageTarget(normalizedCode);
+    navigateToTab('messages', `/messages?to=${encodeURIComponent(normalizedCode)}`);
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -298,6 +338,7 @@ export function AuthPortal() {
     { id: 'market', label: 'Market', path: '/market' },
     { id: 'events', label: 'Events', path: '/events' },
     { id: 'intros', label: 'Intros', path: '/intros' },
+    { id: 'messages', label: 'Messages', path: '/messages' },
     { id: 'lost-found', label: 'Lost & Found', path: '/lost-and-found' },
     { id: 'confessions', label: 'Confessions', path: '/confessions' },
     { id: 'hiring', label: 'Hiring', path: '/hiring' },
@@ -307,7 +348,7 @@ export function AuthPortal() {
 
   return (
     <main
-      className={`relative min-h-screen bg-[#060813] text-slate-100 overflow-x-hidden ${
+      className={`relative min-h-screen bg-[#060813] text-slate-100 overflow-x-clip ${
         showActiveSession
           ? 'w-full'
           : 'flex items-center justify-center py-8 px-4 sm:px-6'
@@ -324,10 +365,10 @@ export function AuthPortal() {
       <div className="fixed inset-0 bg-gradient-to-b from-[#060813]/80 via-[#060813]/85 to-[#060813] pointer-events-none" />
 
       <div
-        className={`relative z-10 w-full overflow-hidden ${
+        className={`relative z-10 w-full ${
           showActiveSession
-            ? 'min-h-screen bg-[#060813]/95'
-            : 'max-w-xl rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md shadow-2xl'
+            ? 'min-h-screen overflow-visible bg-[#060813]/95'
+            : 'overflow-hidden max-w-xl rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md shadow-2xl'
         }`}
       >
         <div
@@ -395,11 +436,11 @@ export function AuthPortal() {
                     </span>
                   </div>
                   <p className="text-sm text-white font-medium mt-0.5">
-                    {profile?.full_name || user.user_metadata?.full_name || 'Campus Member'}
+                    {profile?.user_code || 'Campus Member'}
                   </p>
                 </div>
                 <span className="text-[11px] font-mono text-purple-300 truncate max-w-[180px]">
-                  {profile?.user_code ? `ID: ${profile.user_code}` : user.email || ''}
+                  {profile?.user_code ? `ID: ${profile.user_code}` : ''}
                 </span>
               </div>
 
@@ -445,7 +486,7 @@ export function AuthPortal() {
                     <nav
                       id="dashboard-module-menu"
                       aria-label="Dashboard modules"
-                      className="absolute left-0 top-full z-30 mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#090d1f] p-3 shadow-2xl"
+                      className="absolute left-0 top-full z-30 mt-2 max-h-[calc(100dvh-12rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#090d1f] p-3 shadow-2xl sm:max-h-[70vh]"
                     >
                       <h2 className="px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
                         Choose a module
@@ -459,6 +500,7 @@ export function AuthPortal() {
                               href={item.path}
                               onClick={(e) => {
                                 e.preventDefault();
+                                if (item.id === 'messages') setSelectedMessageTarget('');
                                 navigateToTab(item.id, item.path);
                                 setDashboardOpen(false);
                               }}
@@ -479,41 +521,76 @@ export function AuthPortal() {
                 )}
               </div>
 
-              {activeTab === 'feed' && <CampusFeed onReportUser={(member) => setReportingMember(member)} />}
-              {activeTab === 'umalaya' && (
-                <UmalayaHub
-                  onProceedToIntro={(partnerId) => {
-                    setSelectedIntroTarget(partnerId);
-                    navigateToTab('intros', '/intros');
-                  }}
-                  onReportUser={(member) => setReportingMember(member)}
+              {activeTab === 'feed' && (
+                <CampusFeed
+                  onReportUser={setReportingMember}
+                  onOpenProfile={navigateToMember}
                 />
               )}
+              {activeTab === 'umalaya' && (
+                <UmalayaHub onReportUser={setReportingMember} />
+              )}
               {activeTab === 'directory' && (
-                <div className="rounded-xl border border-slate-800 bg-[#070a18] p-4 text-xs text-slate-300 space-y-2">
+                <div className="space-y-2 rounded-xl border border-slate-800 bg-[#070a18] p-4 text-xs text-slate-300">
                   <p className="font-semibold text-white">Campus Directory ({directoryMembers.length})</p>
-                  {directoryMembers.map((m) => (
-                    <div key={m.id} className="flex items-center justify-between border-t border-slate-800 pt-2">
-                      <span>{m.full_name || m.username || m.user_code}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedIntroTarget(m.id);
-                          navigateToTab('intros', '/intros');
-                        }}
-                        className="text-pink-400 hover:underline cursor-pointer"
-                      >
-                        Intro
-                      </button>
+                  {directoryError && <p role="alert" className="text-rose-300">{directoryError}</p>}
+                  {!directoryError && directoryMembers.length === 0 && (
+                    <p className="text-slate-400">No other member profiles are available yet.</p>
+                  )}
+                  {directoryMembers.map((member) => (
+                    <div key={member.id} className="flex items-center justify-between gap-3 border-t border-slate-800 pt-2">
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => navigateToMember(member.user_code)}
+                          className="font-mono font-semibold text-purple-200 hover:text-white"
+                        >
+                          {member.user_code}
+                        </button>
+                        <p className="mt-1 text-[11px] text-slate-400">
+                          {member.course || 'KyU member'}
+                          {member.year_of_study ? ` · Year ${member.year_of_study}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => navigateToMember(member.user_code)}
+                          className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-200 hover:border-purple-500/60"
+                        >
+                          Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openMessage(member.user_code)}
+                          className="rounded-lg bg-purple-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-purple-600"
+                        >
+                          Message
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
+              )}
+              {activeTab === 'member-profile' && (
+                <PublicProfileView
+                  key={selectedProfileCode}
+                  userCode={selectedProfileCode}
+                  ownUserCode={profile?.user_code}
+                  onMessage={openMessage}
+                />
+              )}
+              {activeTab === 'messages' && (
+                <DirectMessagesHub
+                  key={selectedMessageTarget}
+                  initialPartnerCode={selectedMessageTarget}
+                />
               )}
               {activeTab === 'market' && <CampusMarketplaceHub />}
               {activeTab === 'support' && <SupportHub />}
               {activeTab === 'events' && <CampusEventsHub />}
               {activeTab === 'intros' && (
-                <IntroductionsHub members={directoryMembers} preselectedTargetId={selectedIntroTarget} />
+                <IntroductionsHub members={directoryMembers} />
               )}
               {activeTab === 'lost-found' && <LostAndFoundHub />}
               {activeTab === 'confessions' && <ConfessionHub />}
