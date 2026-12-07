@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ShoppingBag,
   Plus,
@@ -8,30 +8,18 @@ import {
   Trash2,
   CheckCircle2,
   X,
-  Upload,
-  Camera,
-  Link2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
 const ESCROW_RATE = 0.2;
-const MARKETPLACE_BUCKET = 'marketplace-images';
 
 function formatMoney(val) {
   const num = Number(val || 0);
   return num.toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  });
-}
-
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
   });
 }
 
@@ -52,35 +40,8 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
   const [showForm, setShowForm] = useState(false);
   const [itemName, setItemName] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
-  const [photoMode, setPhotoMode] = useState('upload'); // 'upload' | 'camera' | 'url'
-  const [imageUrl, setImageUrl] = useState('');
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState('');
   const [caption, setCaption] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  // Live webcam state for desktop/browser camera capture
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const streamRef = useRef(null);
-  const fileInputRef = useRef(null);
-
-  const stopCameraStream = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    setCameraOpen(false);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-      }
-    };
-  }, []);
 
   const numericPrice = useMemo(() => {
     const p = parseFloat(sellingPrice);
@@ -133,123 +94,6 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
     return map;
   }, [interests]);
 
-  async function handlePickedFile(file) {
-    if (!file) return;
-    setErrorMsg('');
-    setSelectedFile(file);
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
-      setPreviewUrl(dataUrl);
-      setImageUrl('');
-    } catch (err) {
-      setErrorMsg(err.message || 'Could not preview selected photo.');
-    }
-  }
-
-  async function startLiveCamera() {
-    setErrorMsg('');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setErrorMsg(
-        'Camera stream is unavailable in this browser. Use Upload Photo or paste an Image URL.'
-      );
-      return;
-    }
-
-    try {
-      stopCameraStream();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraOpen(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 50);
-    } catch {
-      setErrorMsg(
-        'Camera permission was denied or no camera was found. You can still Upload Photo or paste an Image URL.'
-      );
-    }
-  }
-
-  function capturePhotoFromStream() {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return;
-
-    const width = video.videoWidth || 640;
-    const height = video.videoHeight || 480;
-    canvas.width = width;
-    canvas.height = height;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, width, height);
-
-    canvas.toBlob(
-      async (blob) => {
-        if (!blob) return;
-        const capturedFile = new File([blob], `campus-item-${Date.now()}.jpg`, {
-          type: 'image/jpeg',
-        });
-        setSelectedFile(capturedFile);
-        const dataUrl = await readFileAsDataUrl(capturedFile);
-        setPreviewUrl(dataUrl);
-        setImageUrl('');
-        stopCameraStream();
-      },
-      'image/jpeg',
-      0.88
-    );
-  }
-
-  async function resolveFinalImageUrl() {
-    if (photoMode === 'url') {
-      const trimmed = imageUrl.trim();
-      if (!trimmed) {
-        throw new Error('Please enter a Photo / Image URL.');
-      }
-      return trimmed;
-    }
-
-    if (!selectedFile && !previewUrl) {
-      throw new Error('Please upload or capture a photo of the item.');
-    }
-
-    if (selectedFile && user) {
-      const ext = (selectedFile.name.split('.').pop() || 'jpg').toLowerCase();
-      const filePath = `${user.id}/${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 8)}.${ext}`;
-
-      const { error: uploadErr } = await supabase.storage
-        .from(MARKETPLACE_BUCKET)
-        .upload(filePath, selectedFile, {
-          contentType: selectedFile.type || 'image/jpeg',
-          upsert: false,
-        });
-
-      if (!uploadErr) {
-        const { data } = supabase.storage
-          .from(MARKETPLACE_BUCKET)
-          .getPublicUrl(filePath);
-        if (data?.publicUrl) {
-          return data.publicUrl;
-        }
-      }
-    }
-
-    if (previewUrl) {
-      return previewUrl;
-    }
-
-    throw new Error('Could not process item image.');
-  }
-
   async function handleCreateItem(e) {
     e.preventDefault();
     if (!user) {
@@ -264,24 +108,28 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
     setSubmitting(true);
     setErrorMsg('');
     try {
-      const finalUrl = await resolveFinalImageUrl();
+      const validation = await validateUserText(
+        supabase,
+        'marketplace',
+        `${itemName.trim()}\n${caption.trim()}`
+      );
+      if (!validation.allowed) {
+        setErrorMsg(CONTACT_SHARING_NOTICE);
+        return;
+      }
 
       const { error } = await supabase.from('marketplace_items').insert({
         seller_id: user.id,
         item_name: itemName.trim(),
         selling_price: numericPrice,
-        image_url: finalUrl,
+        image_url: null,
         caption: caption.trim(),
         status: 'available',
       });
       if (error) throw error;
 
-      stopCameraStream();
       setItemName('');
       setSellingPrice('');
-      setImageUrl('');
-      setSelectedFile(null);
-      setPreviewUrl('');
       setCaption('');
       setShowForm(false);
       await loadMarketplace();
@@ -362,8 +210,6 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
     return items.filter((i) => i.status === statusFilter);
   }, [items, statusFilter]);
 
-  const activePreviewSrc = photoMode === 'url' ? imageUrl.trim() : previewUrl;
-
   return (
     <div className="space-y-5 text-slate-100">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0c1024] p-4">
@@ -382,10 +228,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
 
         <button
           type="button"
-          onClick={() => {
-            if (showForm) stopCameraStream();
-            setShowForm((v) => !v);
-          }}
+          onClick={() => setShowForm((v) => !v)}
           className="inline-flex items-center gap-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 px-3.5 py-2 text-xs font-semibold text-white transition"
         >
           {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -434,149 +277,9 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="block text-xs text-slate-300">Item Photo</label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  stopCameraStream();
-                  setPhotoMode('upload');
-                  fileInputRef.current?.click();
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border transition ${
-                  photoMode === 'upload'
-                    ? 'border-fuchsia-500 bg-fuchsia-600/20 text-fuchsia-200'
-                    : 'border-slate-700 bg-[#070a18] text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Upload File
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setPhotoMode('camera');
-                  startLiveCamera();
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border transition ${
-                  photoMode === 'camera'
-                    ? 'border-fuchsia-500 bg-fuchsia-600/20 text-fuchsia-200'
-                    : 'border-slate-700 bg-[#070a18] text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                <Camera className="h-3.5 w-3.5" />
-                Capture Photo
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  stopCameraStream();
-                  setPhotoMode('url');
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium border transition ${
-                  photoMode === 'url'
-                    ? 'border-fuchsia-500 bg-fuchsia-600/20 text-fuchsia-200'
-                    : 'border-slate-700 bg-[#070a18] text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                <Link2 className="h-3.5 w-3.5" />
-                Image URL
-              </button>
-            </div>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={(e) => handlePickedFile(e.target.files?.[0])}
-              className="hidden"
-            />
-
-            {photoMode === 'upload' && (
-              <div className="rounded-xl border border-dashed border-slate-700 bg-[#070a18] p-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-slate-400">
-                  {selectedFile
-                    ? `Selected: ${selectedFile.name}`
-                    : 'Choose a photo file from your device.'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-white"
-                >
-                  Browse Photo
-                </button>
-              </div>
-            )}
-
-            {photoMode === 'camera' && (
-              <div className="rounded-xl border border-slate-700 bg-[#070a18] p-3 space-y-2.5">
-                {cameraOpen ? (
-                  <div className="space-y-2">
-                    <video
-                      ref={videoRef}
-                      playsInline
-                      muted
-                      className="w-full max-h-60 rounded-lg bg-black object-cover"
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={capturePhotoFromStream}
-                        className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white"
-                      >
-                        Snap Photo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={stopCameraStream}
-                        className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200"
-                      >
-                        Stop Camera
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-slate-400">
-                      Turn on camera to take a live photo of the item.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={startLiveCamera}
-                      className="rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Open Camera
-                    </button>
-                  </div>
-                )}
-                <canvas ref={canvasRef} className="hidden" />
-              </div>
-            )}
-
-            {photoMode === 'url' && (
-              <input
-                type="url"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full rounded-xl border border-slate-700 bg-[#070a18] px-3 py-2 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
-              />
-            )}
-
-            {activePreviewSrc && (
-              <div className="pt-1">
-                <img
-                  src={activePreviewSrc}
-                  alt="Item preview"
-                  className="h-36 w-full sm:w-56 rounded-xl object-cover border border-slate-800 bg-slate-900"
-                />
-              </div>
-            )}
-          </div>
+          <p className="rounded-lg border border-slate-700 bg-[#070a18] px-3 py-2 text-xs text-slate-400">
+            Listings are text-only while user-uploaded media moderation is unavailable.
+          </p>
 
           <div>
             <label className="block text-xs text-slate-300 mb-1">Caption & Condition</label>
@@ -652,12 +355,6 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                 className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#0c1024] overflow-hidden"
               >
                 <div>
-                  <img
-                    src={item.image_url}
-                    alt={item.item_name}
-                    className="h-48 w-full object-cover bg-slate-900"
-                  />
-
                   <div className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-bold text-base text-white">

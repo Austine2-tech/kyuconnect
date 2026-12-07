@@ -164,7 +164,7 @@ begin
   from unnest(coalesce(p_post_ids, array[]::uuid[])) as requested(id)
   join public.posts p on p.id = requested.id
   where p.author_id <> v_user_id
-  on conflict (post_id, user_id) do nothing;
+  on conflict do nothing;
 
   return query
   select p.id, count(v.user_id)::bigint

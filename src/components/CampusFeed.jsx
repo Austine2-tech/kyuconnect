@@ -8,17 +8,16 @@ import {
   Search,
   Trash2,
   Flag,
-  ImagePlus,
   Send,
   Flame,
   Clock,
   CheckCircle2,
   AlertCircle,
   CornerDownRight,
-  X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
 const FEED_CATEGORIES = [
   { value: 'campus', label: 'Campus Life' },
@@ -29,7 +28,14 @@ const FEED_CATEGORIES = [
 const ENGAGEMENT_MIGRATION_MESSAGE =
   'Post views and reposts are unavailable until the feed engagement SQL migration is applied.';
 
-export default function CampusFeed({ onReportUser }) {
+function getEngagementErrorMessage(error) {
+  if (error?.code === 'PGRST202' || error?.code === '42883') {
+    return ENGAGEMENT_MIGRATION_MESSAGE;
+  }
+  return `Feed engagement failed: ${error?.message || 'Please try again.'}`;
+}
+
+export default function CampusFeed({ onReportUser, onOpenProfile }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
@@ -49,8 +55,6 @@ export default function CampusFeed({ onReportUser }) {
 
   const [content, setContent] = useState('');
   const [category, setCategory] = useState('campus');
-  const [imageFile, setImageFile] = useState(null);
-  const [imagePreview, setImagePreview] = useState('');
   const [posting, setPosting] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
@@ -79,7 +83,7 @@ export default function CampusFeed({ onReportUser }) {
       supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
         .from('profiles')
-        .select('id, full_name, username, user_code, course, avatar_url, is_kyu_verified'),
+        .select('id, user_code, course, is_kyu_verified'),
       supabase.from('post_reactions').select('*'),
       supabase.from('post_comments').select('*').order('created_at', { ascending: true }),
     ]);
@@ -116,7 +120,7 @@ export default function CampusFeed({ onReportUser }) {
       if (engagementLoadError) {
         console.error('Unable to load post engagement:', engagementLoadError);
         setPostEngagement({});
-        setEngagementError(ENGAGEMENT_MIGRATION_MESSAGE);
+        setEngagementError(getEngagementErrorMessage(engagementLoadError));
       } else {
         const engagementMap = {};
         (engagementData || []).forEach((item) => {
@@ -146,66 +150,35 @@ export default function CampusFeed({ onReportUser }) {
     loadFeed();
   }, [loadFeed]);
 
-  function handleSelectImage(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setFeedback({ type: 'error', text: 'Image must be smaller than 5 MB.' });
-      return;
-    }
-    setImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
-  }
-
-  function clearSelectedImage() {
-    setImageFile(null);
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setImagePreview('');
-  }
-
   async function handleCreatePost(e) {
     e.preventDefault();
     if (!supabase || !user || !content.trim()) return;
 
     setPosting(true);
     setFeedback(null);
-    let uploadedUrl = null;
-
-    if (imageFile) {
-      const ext = imageFile.name.split('.').pop() || 'jpg';
-      const filePath = `${user.id}/${Date.now()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from('campus-media')
-        .upload(filePath, imageFile, { upsert: false });
-
-      if (uploadError) {
-        setPosting(false);
-        setFeedback({ type: 'error', text: `Image upload failed (${uploadError.message}). Check connection, bucket permissions, or try a smaller image (< 6 MB).` });
+    try {
+      const validation = await validateUserText(supabase, 'post', content.trim());
+      if (!validation.allowed) {
+        setFeedback({ type: 'error', text: CONTACT_SHARING_NOTICE });
         return;
       }
 
-      const { data: pubData } = supabase.storage.from('campus-media').getPublicUrl(filePath);
-      uploadedUrl = pubData?.publicUrl || null;
+      const { error } = await supabase.from('posts').insert({
+        author_id: user.id,
+        content: content.trim(),
+        image_url: null,
+        category,
+      });
+      if (error) throw error;
+
+      setContent('');
+      setFeedback({ type: 'success', text: 'Posted to the KyU Campus Feed!' });
+      await loadFeed();
+    } catch (error) {
+      setFeedback({ type: 'error', text: error.message || 'Could not publish this post.' });
+    } finally {
+      setPosting(false);
     }
-
-    const { error } = await supabase.from('posts').insert({
-      author_id: user.id,
-      content: content.trim(),
-      image_url: uploadedUrl,
-      category,
-    });
-
-    setPosting(false);
-
-    if (error) {
-      setFeedback({ type: 'error', text: error.message });
-      return;
-    }
-
-    setContent('');
-    clearSelectedImage();
-    setFeedback({ type: 'success', text: 'Posted to the KyU Campus Feed!' });
-    await loadFeed();
   }
 
   async function handleToggleLike(postId) {
@@ -299,6 +272,17 @@ export default function CampusFeed({ onReportUser }) {
     const body = (commentDrafts[postId] || '').trim();
     if (!body) return;
 
+    try {
+      const validation = await validateUserText(supabase, 'comment', body);
+      if (!validation.allowed) {
+        setActionError(CONTACT_SHARING_NOTICE);
+        return;
+      }
+    } catch (error) {
+      setActionError(error.message || 'Could not validate this comment.');
+      return;
+    }
+
     const parentId = replyTarget[postId]?.id || null;
 
     const { error } = await supabase.from('post_comments').insert({
@@ -313,6 +297,8 @@ export default function CampusFeed({ onReportUser }) {
       setReplyTarget((prev) => ({ ...prev, [postId]: null }));
       setOpenComments((prev) => ({ ...prev, [postId]: true }));
       await loadFeed();
+    } else {
+      setActionError(`Could not add comment: ${error.message}`);
     }
   }
 
@@ -372,7 +358,7 @@ export default function CampusFeed({ onReportUser }) {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({
           title: 'KYU CONNECT Post',
-          text: `KYU CONNECT - @${author?.username || 'kyu_student'}: "${preview}"`,
+          text: `KYU CONNECT - ${author?.user_code || 'KyU member'}: "${preview}"`,
           url: postUrl,
         });
       } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -418,8 +404,7 @@ export default function CampusFeed({ onReportUser }) {
       return [
         post.content,
         post.category,
-        author?.full_name,
-        author?.username,
+        author?.user_code,
         author?.course,
       ].some((value) => String(value || '').toLocaleLowerCase().includes(query));
     });
@@ -481,7 +466,7 @@ export default function CampusFeed({ onReportUser }) {
             postIds.forEach((postId) => pendingViewIdsRef.current.delete(postId));
             if (error) {
               console.error('Unable to record post views:', error);
-              setEngagementError(ENGAGEMENT_MIGRATION_MESSAGE);
+              setEngagementError(getEngagementErrorMessage(error));
               return;
             }
 
@@ -557,19 +542,6 @@ export default function CampusFeed({ onReportUser }) {
           className="w-full rounded-xl bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none resize-none"
         />
 
-        {imagePreview && (
-          <div className="relative rounded-xl overflow-hidden border border-slate-800 max-h-48">
-            <img src={imagePreview} alt="Upload preview" className="w-full object-cover max-h-48"  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.style.display = "none"; }}/>
-            <button
-              type="button"
-              onClick={clearSelectedImage}
-              className="absolute top-2 right-2 rounded-full bg-[#060813]/85 p-1 text-slate-200 hover:text-white cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-
         {feedback && (
           <div
             className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${
@@ -587,18 +559,7 @@ export default function CampusFeed({ onReportUser }) {
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0d1126] px-3 py-1.5 text-xs text-purple-200 hover:border-purple-500/50 transition cursor-pointer">
-            <ImagePlus className="h-3.5 w-3.5 text-pink-400" />
-            <span>{imageFile ? 'Change Photo' : 'Add Photo'}</span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={handleSelectImage}
-              className="hidden"
-            />
-          </label>
-
+        <div className="flex justify-end gap-2 pt-1">
           <button
             type="submit"
             disabled={posting}
@@ -681,30 +642,19 @@ export default function CampusFeed({ onReportUser }) {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-700 bg-[#0d1126]">
-                      {author?.avatar_url ? (
-                        <img
-                          src={author.avatar_url}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="text-xs font-semibold text-purple-200">
-                          {(author?.full_name || 'K').slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                    </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-semibold text-white">
-                          {author?.full_name || 'KyU Student'}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile?.(author?.user_code)}
+                          disabled={!author?.user_code}
+                          className="text-xs font-semibold text-white hover:text-purple-200 disabled:cursor-default"
+                        >
+                          {author?.user_code || 'KyU member'}
+                        </button>
                         {author?.is_kyu_verified && (
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                         )}
-                        <span className="text-[11px] font-mono text-slate-400">
-                          @{author?.username || 'member'}
-                        </span>
                       </div>
                       <p className="text-[11px] text-purple-300">
                         {author?.course || 'KyU Student'} •{' '}
@@ -740,16 +690,6 @@ export default function CampusFeed({ onReportUser }) {
                 <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
                   {post.content}
                 </p>
-
-                {post.image_url && (
-                  <div className="rounded-xl overflow-hidden border border-slate-800">
-                    <img
-                      src={post.image_url}
-                      alt="Campus post attachment"
-                      className="w-full max-h-64 object-cover"
-                     onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.style.display = "none"; }}/>
-                  </div>
-                )}
 
                 <div className="flex flex-col gap-3 border-t border-slate-800/80 pt-2 text-xs sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -846,7 +786,14 @@ export default function CampusFeed({ onReportUser }) {
                           <div className="rounded-lg bg-[#0d1126] border border-slate-800/90 px-3 py-2 text-xs">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-semibold text-white">
-                                @{cmtAuthor?.username || 'student'}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenProfile?.(cmtAuthor?.user_code)}
+                                  disabled={!cmtAuthor?.user_code}
+                                  className="font-semibold text-white hover:text-purple-200 disabled:cursor-default"
+                                >
+                                  {cmtAuthor?.user_code || 'KyU member'}
+                                </button>
                               </span>
                               <button
                                 type="button"
@@ -855,7 +802,7 @@ export default function CampusFeed({ onReportUser }) {
                                     ...prev,
                                     [post.id]: {
                                       id: cmt.id,
-                                      username: cmtAuthor?.username || 'student',
+                                      userCode: cmtAuthor?.user_code || '',
                                     },
                                   }))
                                 }
@@ -877,7 +824,14 @@ export default function CampusFeed({ onReportUser }) {
                                 <CornerDownRight className="h-3 w-3 text-purple-400 shrink-0 mt-0.5" />
                                 <div>
                                   <span className="font-semibold text-purple-200">
-                                    @{repAuthor?.username || 'student'}:{' '}
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenProfile?.(repAuthor?.user_code)}
+                                      disabled={!repAuthor?.user_code}
+                                      className="font-semibold text-purple-200 hover:text-white disabled:cursor-default"
+                                    >
+                                      {repAuthor?.user_code || 'KyU member'}:
+                                    </button>{' '}
                                   </span>
                                   <span className="text-slate-300">{rep.body}</span>
                                 </div>
@@ -890,7 +844,7 @@ export default function CampusFeed({ onReportUser }) {
 
                     {replyTarget[post.id] && (
                       <div className="flex items-center justify-between text-[11px] text-purple-300 px-1">
-                        <span>Replying to @{replyTarget[post.id].username}</span>
+                        <span>Replying to {replyTarget[post.id].userCode}</span>
                         <button
                           type="button"
                           onClick={() =>
@@ -918,7 +872,7 @@ export default function CampusFeed({ onReportUser }) {
                         }}
                         placeholder={
                           replyTarget[post.id]
-                            ? `Reply to @${replyTarget[post.id].username}...`
+                            ? `Reply to ${replyTarget[post.id].userCode}...`
                             : 'Write a comment...'
                         }
                         className="flex-1 rounded-lg bg-[#0d1126] border border-slate-800 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
