@@ -10,12 +10,35 @@ A verified, 18+ campus community and admin-assisted introduction platform for **
 
 ## Local Development
 
-Install dependencies and start the dev server:
+Install dependencies and start the frontend:
 
+```powershell
 npm install
 npm run dev
+```
 
 Configure `.env.local` with your Supabase project values:
 
+```env
 VITE_SUPABASE_URL=https://rlwdzsbzqapapifgloib.supabase.co
 VITE_SUPABASE_ANON_KEY=sb_publishable_MKd1WyihO9xtL51GaGH7ew_gzOmBjVU
+```
+
+For local OTP email testing, configure `server/.env` from `server/.env.example`, then run the API in a second terminal:
+
+```powershell
+cd server
+npm install
+npm start
+```
+
+## Netlify OTP Setup
+
+The Netlify Functions expose `/api/send-otp` and `/api/verify-otp` on the same origin as the website. Leave `VITE_OTP_API_URL` unset in Netlify so the frontend uses these routes.
+
+Add these variables in the Netlify site environment settings. Keep secrets in Netlify, not in source files or `netlify.toml`:
+
+- Required: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_USER`, `SMTP_PASS`, `OTP_SECRET`.
+- Optional: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, `OTP_TTL_MINUTES`.
+
+Use the **Functions** environment scope where available. `OTP_SECRET` should be a long, random value. Redeploy after setting or changing these variables so the function runtime receives them.

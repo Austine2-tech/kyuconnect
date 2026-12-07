@@ -4,9 +4,9 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 const AuthContext = createContext(null);
 
 const configuredOtpApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
-const OTP_API_BASE = (
-  configuredOtpApiUrl || (import.meta.env.DEV ? 'http://localhost:4000' : '')
-).replace(/\/+$/, '');
+const OTP_API_BASE = import.meta.env.DEV
+  ? (configuredOtpApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
+  : '';
 
 export function isValidEmail(emailStr = '') {
   const cleaned = String(emailStr || '').trim();
@@ -36,15 +36,6 @@ function formatAuthError(err, fallback = 'Unable to complete authentication requ
 }
 
 async function postOtpApi(path, payload) {
-  if (!OTP_API_BASE) {
-    return {
-      data: null,
-      error: {
-        message: 'OTP service is not configured for this website. Set VITE_OTP_API_URL to the deployed backend URL.',
-      },
-    };
-  }
-
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 45_000);
 
