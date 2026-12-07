@@ -42,3 +42,10 @@ Add these variables in the Netlify site environment settings. Keep secrets in Ne
 - Optional: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, `OTP_TTL_MINUTES`.
 
 Use the **Functions** environment scope where available. `OTP_SECRET` should be a long, random value. Redeploy after setting or changing these variables so the function runtime receives them.
+
+## Supabase campus module repairs
+
+After applying `schema.sql`, `privacy_social_messaging.sql`, and `campus_modules.sql`, run
+`supabase/profile_photos_and_module_repairs.sql` in the Supabase SQL Editor. It repairs older
+confession column names, restores the authenticated hiring-job grants, and configures private,
+owner-only profile photo storage. Re-run it after changing the campus module SQL schema.

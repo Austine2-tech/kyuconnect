@@ -189,9 +189,61 @@ create table if not exists public.confessions (
   created_at timestamptz not null default now()
 );
 
+do $$
+declare
+  v_has_message boolean;
+  v_legacy_column text;
+begin
+  select exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'confessions'
+      and column_name = 'message'
+  ) into v_has_message;
+
+  select column_name into v_legacy_column
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'confessions'
+    and column_name in ('confession', 'confession_text', 'content', 'body')
+  order by case column_name
+    when 'confession' then 1
+    when 'confession_text' then 2
+    when 'content' then 3
+    else 4
+  end
+  limit 1;
+
+  if not v_has_message and v_legacy_column is not null then
+    execute format(
+      'alter table public.confessions rename column %I to message',
+      v_legacy_column
+    );
+    v_has_message := true;
+  elsif not v_has_message then
+    alter table public.confessions add column message text;
+  elsif v_legacy_column is not null then
+    execute format(
+      'update public.confessions c
+       set message = coalesce(nullif(btrim(c.message), ''''),
+                              nullif(btrim(to_jsonb(c)->>%L), ''''))
+       where c.message is null or btrim(c.message) = ''''',
+      v_legacy_column
+    );
+  end if;
+
+  if exists (select 1 from public.confessions where message is null) then
+    raise exception 'Confessions contain rows without message text; review the legacy text column before continuing.';
+  end if;
+
+  alter table public.confessions alter column message set not null;
+end;
+$$;
+
 alter table public.confessions enable row level security;
 revoke all on public.confessions from public, anon, authenticated;
-grant select, insert on public.confessions to authenticated;
+grant select (id, message, created_at) on public.confessions to authenticated;
+grant insert (message) on public.confessions to authenticated;
 drop policy if exists "Members can read anonymous confessions" on public.confessions;
 create policy "Members can read anonymous confessions"
   on public.confessions for select to authenticated using (true);
