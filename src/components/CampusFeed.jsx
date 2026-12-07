@@ -3,6 +3,9 @@ import {
   Heart,
   MessageSquare,
   Share2,
+  Repeat2,
+  Eye,
+  Search,
   Trash2,
   Flag,
   ImagePlus,
@@ -23,6 +26,8 @@ const FEED_CATEGORIES = [
   { value: 'sports', label: 'Sports & Clubs' },
   { value: 'entertainment', label: 'Vibes & Entertainment' },
 ];
+const ENGAGEMENT_MIGRATION_MESSAGE =
+  'Post views and reposts are unavailable until the feed engagement SQL migration is applied.';
 
 export default function CampusFeed({ onReportUser }) {
   const { user, profile } = useAuth();
@@ -31,9 +36,15 @@ export default function CampusFeed({ onReportUser }) {
   const [posts, setPosts] = useState([]);
   const [profilesMap, setProfilesMap] = useState({});
   const [reactions, setReactions] = useState([]);
+  const [postEngagement, setPostEngagement] = useState({});
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [sortBy, setSortBy] = useState('recent');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [engagementError, setEngagementError] = useState('');
+  const [pendingLikes, setPendingLikes] = useState({});
+  const [pendingReposts, setPendingReposts] = useState({});
 
   const [content, setContent] = useState('');
   const [category, setCategory] = useState('campus');
@@ -48,14 +59,18 @@ export default function CampusFeed({ onReportUser }) {
   const [copiedPostId, setCopiedPostId] = useState('');
   const [sharedLinks, setSharedLinks] = useState({});
   const [highlightedPostId, setHighlightedPostId] = useState('');
+  const feedContainerRef = useRef(null);
   const hasScrolledToPostRef = useRef('');
+  const viewedPostIdsRef = useRef(new Set());
+  const pendingViewIdsRef = useRef(new Set());
 
   const loadFeed = useCallback(async () => {
     if (!supabase || !user) return;
     setLoading(true);
+    setActionError('');
 
     const [
-      { data: postsData },
+      { data: postsData, error: postsError },
       { data: profilesData },
       { data: reactionsData },
       { data: commentsData },
@@ -68,9 +83,55 @@ export default function CampusFeed({ onReportUser }) {
       supabase.from('post_comments').select('*').order('created_at', { ascending: true }),
     ]);
 
-    setPosts(postsData || []);
+    const loadedPosts = postsData || [];
+    const linkedPostId = new URLSearchParams(window.location.search).get('post');
+    if (linkedPostId && !loadedPosts.some((post) => String(post.id) === linkedPostId)) {
+      const { data: linkedPost, error: linkedPostError } = await supabase
+        .from('posts')
+        .select('*')
+        .eq('id', linkedPostId)
+        .maybeSingle();
+      if (linkedPostError) {
+        setActionError(`Could not load the linked post: ${linkedPostError.message}`);
+      } else if (linkedPost) {
+        loadedPosts.unshift(linkedPost);
+      } else {
+        setActionError('The linked post could not be found or is no longer available.');
+      }
+    }
+
+    setPosts(loadedPosts);
     setReactions(reactionsData || []);
     setComments(commentsData || []);
+    if (postsError) {
+      setActionError(`Could not load campus posts: ${postsError.message}`);
+    }
+
+    if (loadedPosts.length) {
+      const { data: engagementData, error: engagementLoadError } = await supabase.rpc(
+        'get_post_engagement_counts',
+        { p_post_ids: loadedPosts.map((post) => post.id) }
+      );
+      if (engagementLoadError) {
+        console.error('Unable to load post engagement:', engagementLoadError);
+        setPostEngagement({});
+        setEngagementError(ENGAGEMENT_MIGRATION_MESSAGE);
+      } else {
+        const engagementMap = {};
+        (engagementData || []).forEach((item) => {
+          engagementMap[item.post_id] = {
+            repostCount: Number(item.repost_count || 0),
+            viewCount: Number(item.view_count || 0),
+            isRepostedByMe: Boolean(item.is_reposted_by_me),
+          };
+        });
+        setPostEngagement(engagementMap);
+        setEngagementError('');
+      }
+    } else {
+      setPostEngagement({});
+      setEngagementError('');
+    }
 
     const map = {};
     (profilesData || []).forEach((p) => {
@@ -147,21 +208,89 @@ export default function CampusFeed({ onReportUser }) {
   }
 
   async function handleToggleLike(postId) {
-    if (!supabase || !user) return;
+    if (!supabase || !user || pendingLikes[postId]) return;
     const existing = reactions.find(
       (r) => r.post_id === postId && r.user_id === user.id && r.reaction_type === 'like'
     );
+    const previousReactions = reactions;
+    const optimisticId = `pending-${postId}-${user.id}`;
 
-    if (existing) {
-      await supabase.from('post_reactions').delete().eq('id', existing.id);
-    } else {
-      await supabase.from('post_reactions').insert({
-        post_id: postId,
-        user_id: user.id,
-        reaction_type: 'like',
-      });
+    setActionError('');
+    setPendingLikes((prev) => ({ ...prev, [postId]: true }));
+    setReactions((prev) =>
+      existing
+        ? prev.filter((reaction) => reaction.id !== existing.id)
+        : [
+            ...prev,
+            {
+              id: optimisticId,
+              post_id: postId,
+              user_id: user.id,
+              reaction_type: 'like',
+            },
+          ]
+    );
+
+    try {
+      if (existing) {
+        const { error } = await supabase
+          .from('post_reactions')
+          .delete()
+          .eq('id', existing.id);
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase
+          .from('post_reactions')
+          .insert({
+            post_id: postId,
+            user_id: user.id,
+            reaction_type: 'like',
+          })
+          .select('*')
+          .single();
+        if (error) throw error;
+        setReactions((prev) =>
+          prev.map((reaction) => (reaction.id === optimisticId ? data : reaction))
+        );
+      }
+    } catch (error) {
+      setReactions(previousReactions);
+      setActionError(
+        `Could not update the like: ${error?.message || 'Please try again.'}`
+      );
+    } finally {
+      setPendingLikes((prev) => ({ ...prev, [postId]: false }));
     }
-    await loadFeed();
+  }
+
+  async function handleToggleRepost(postId) {
+    if (!supabase || !user || pendingReposts[postId]) return;
+    setActionError('');
+    setPendingReposts((prev) => ({ ...prev, [postId]: true }));
+
+    try {
+      const { data, error } = await supabase.rpc('toggle_post_repost', {
+        p_post_id: postId,
+      });
+      if (error) throw error;
+      const result = Array.isArray(data) ? data[0] : data;
+      if (!result) throw new Error('The repost status could not be confirmed.');
+
+      setPostEngagement((prev) => ({
+        ...prev,
+        [postId]: {
+          ...prev[postId],
+          repostCount: Number(result.repost_count || 0),
+          isRepostedByMe: Boolean(result.is_reposted),
+        },
+      }));
+    } catch (error) {
+      setActionError(
+        `Could not update the repost: ${error?.message || ENGAGEMENT_MIGRATION_MESSAGE}`
+      );
+    } finally {
+      setPendingReposts((prev) => ({ ...prev, [postId]: false }));
+    }
   }
 
   async function handleAddComment(postId) {
@@ -193,33 +322,36 @@ export default function CampusFeed({ onReportUser }) {
   }
 
   async function handleSharePost(post) {
-    const author = profilesById[post.author_id];
-    const url = new URL(window.location.href);
+    const author = profilesMap[post.author_id];
+    const url = new URL('/', window.location.origin);
     url.searchParams.set('post', String(post.id));
     const postUrl = url.toString();
     const preview = String(post.content || '').slice(0, 140);
-    const shareMessage = `KYU CONNECT � @${author?.username || 'kyu_student'}: "${preview}" ${postUrl}`;
 
     setSharedLinks((prev) => ({ ...prev, [post.id]: postUrl }));
+    setActionError('');
 
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({
           title: 'KYU CONNECT Post',
-          text: `KYU CONNECT � @${author?.username || 'kyu_student'}: "${preview}"`,
+          text: `KYU CONNECT - @${author?.username || 'kyu_student'}: "${preview}"`,
           url: postUrl,
         });
-      } catch (err) {
-        if (err?.name !== 'AbortError') {
-          await navigator.clipboard?.writeText(shareMessage);
-        }
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(postUrl);
+      } else {
+        throw new Error('This browser does not support sharing or copying links.');
       }
-    } else {
-      await navigator.clipboard?.writeText(shareMessage);
+      setCopiedPostId(post.id);
+      setTimeout(() => setCopiedPostId(''), 2000);
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        setActionError(
+          `Could not share the post: ${error?.message || 'Please try again.'}`
+        );
+      }
     }
-
-    setCopiedPostId(post.id);
-    setTimeout(() => setCopiedPostId(''), 2000);
   }
 
   const sortedPosts = useMemo(() => {
@@ -228,41 +360,52 @@ export default function CampusFeed({ onReportUser }) {
       list.sort((a, b) => {
         const aScore =
           reactions.filter((r) => r.post_id === a.id).length * 2 +
-          comments.filter((c) => c.post_id === a.id).length;
+          comments.filter((c) => c.post_id === a.id).length +
+          (postEngagement[a.id]?.repostCount || 0);
         const bScore =
           reactions.filter((r) => r.post_id === b.id).length * 2 +
-          comments.filter((c) => c.post_id === b.id).length;
+          comments.filter((c) => c.post_id === b.id).length +
+          (postEngagement[b.id]?.repostCount || 0);
         return bScore - aScore;
       });
     }
     return list;
-  }, [posts, reactions, comments, sortBy]);
+  }, [posts, reactions, comments, postEngagement, sortBy]);
+
+  const filteredPosts = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    if (!query) return sortedPosts;
+
+    return sortedPosts.filter((post) => {
+      const author = profilesMap[post.author_id];
+      return [
+        post.content,
+        post.category,
+        author?.full_name,
+        author?.username,
+        author?.course,
+      ].some((value) => String(value || '').toLocaleLowerCase().includes(query));
+    });
+  }, [sortedPosts, profilesMap, searchQuery]);
 
   useEffect(() => {
     const scrollToLinkedPost = () => {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const hashMatch = window.location.hash.match(/post=([^&]+)/);
-        const rawId = params.get('post') || (hashMatch ? decodeURIComponent(hashMatch[1]) : '');
-        const targetId = String(rawId || '').trim();
-        if (!targetId) return;
+      const params = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(window.location.hash.slice(1));
+      const targetId = String(params.get('post') || hashParams.get('post') || '').trim();
+      if (!targetId || hasScrolledToPostRef.current === targetId) return;
 
-        const safeId = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
-          ? CSS.escape(targetId)
-          : targetId.replace(/["\\]/g, '\\$&');
-        const el = document.querySelector(`[data-post-id="${safeId}"]`);
-        if (el) {
-          if (hasScrolledToPostRef.current !== targetId) {
-            hasScrolledToPostRef.current = targetId;
-          }
-          setHighlightedPostId(targetId);
-          window.setTimeout(() => {
-            setHighlightedPostId((prev) => (prev === targetId ? '' : prev));
-          }, 2500);
-        }
-      } catch {
-        // Ignore malformed URLs or DOM timing issues
-      }
+      const postElement = Array.from(
+        document.querySelectorAll('[data-post-id]')
+      ).find((element) => element.getAttribute('data-post-id') === targetId);
+      if (!postElement) return;
+
+      hasScrolledToPostRef.current = targetId;
+      postElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedPostId(targetId);
+      window.setTimeout(() => {
+        setHighlightedPostId((prev) => (prev === targetId ? '' : prev));
+      }, 2500);
     };
 
     const timer = window.setTimeout(scrollToLinkedPost, 150);
@@ -273,10 +416,81 @@ export default function CampusFeed({ onReportUser }) {
       window.removeEventListener('popstate', scrollToLinkedPost);
       window.removeEventListener('hashchange', scrollToLinkedPost);
     };
-  }, [sortedPosts]);
+  }, [filteredPosts]);
+
+  useEffect(() => {
+    const container = feedContainerRef.current;
+    if (!supabase || !user || !container || typeof IntersectionObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const postIds = entries
+          .filter((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.6)
+          .map((entry) => entry.target.getAttribute('data-post-id'))
+          .filter(
+            (postId) =>
+              postId &&
+              !viewedPostIdsRef.current.has(postId) &&
+              !pendingViewIdsRef.current.has(postId)
+          );
+        if (!postIds.length) return;
+
+        postIds.forEach((postId) => pendingViewIdsRef.current.add(postId));
+        supabase
+          .rpc('record_post_views', { p_post_ids: postIds })
+          .then(({ data, error }) => {
+            postIds.forEach((postId) => pendingViewIdsRef.current.delete(postId));
+            if (error) {
+              console.error('Unable to record post views:', error);
+              setEngagementError(ENGAGEMENT_MIGRATION_MESSAGE);
+              return;
+            }
+
+            (data || []).forEach((item) => {
+              viewedPostIdsRef.current.add(item.post_id);
+              setPostEngagement((prev) => ({
+                ...prev,
+                [item.post_id]: {
+                  ...prev[item.post_id],
+                  viewCount: Number(item.view_count || 0),
+                },
+              }));
+            });
+          })
+          .catch((error) => {
+            postIds.forEach((postId) => pendingViewIdsRef.current.delete(postId));
+            console.error('Unable to record post views:', error);
+            setEngagementError(
+              `Unable to record post views: ${error?.message || 'Please try again.'}`
+            );
+          });
+      },
+      { threshold: 0.2 }
+    );
+
+    container.querySelectorAll('[data-post-id]').forEach((postElement) => {
+      observer.observe(postElement);
+    });
+
+    return () => observer.disconnect();
+  }, [filteredPosts, user]);
 
   return (
-    <div className="space-y-4 text-sm max-h-[34rem] overflow-y-auto pr-1">
+    <div ref={feedContainerRef} className="space-y-4 text-sm pr-1">
+      <label className="relative block">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search posts, people, or topics"
+          aria-label="Search campus feed"
+          className="w-full rounded-xl border border-slate-800 bg-[#070a18] py-3 pl-10 pr-4 text-sm text-white placeholder-slate-500 outline-none transition focus:border-purple-500"
+        />
+      </label>
+
       <form
         onSubmit={handleCreatePost}
         className="rounded-xl bg-[#070a18] border border-purple-500/30 p-4 space-y-3"
@@ -361,7 +575,7 @@ export default function CampusFeed({ onReportUser }) {
 
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Campus Feed ({sortedPosts.length})
+          Campus Feed ({filteredPosts.length})
         </span>
         <div className="inline-flex rounded-lg bg-[#070a18] border border-slate-800 p-0.5 text-[11px]">
           <button
@@ -385,20 +599,34 @@ export default function CampusFeed({ onReportUser }) {
         </div>
       </div>
 
+      {actionError && (
+        <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
+          {actionError}
+        </p>
+      )}
+      {engagementError && (
+        <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+          {engagementError}
+        </p>
+      )}
+
       {loading ? (
         <p className="py-8 text-center text-xs text-purple-300">Loading campus posts...</p>
-      ) : sortedPosts.length === 0 ? (
+      ) : filteredPosts.length === 0 ? (
         <div className="rounded-xl bg-[#070a18] border border-slate-800 p-6 text-center text-xs text-slate-400">
-          No posts yet. Start the conversation around Kirinyaga University!
+          {searchQuery.trim()
+            ? 'No posts match your search.'
+            : 'No posts yet. Start the conversation around Kirinyaga University!'}
         </div>
       ) : (
         <div className="space-y-3">
-          {sortedPosts.map((post) => {
+          {filteredPosts.map((post) => {
             const author = profilesMap[post.author_id];
             const postLikes = reactions.filter(
               (r) => r.post_id === post.id && r.reaction_type === 'like'
             );
             const likedByMe = postLikes.some((r) => r.user_id === user?.id);
+            const engagement = postEngagement[post.id] || {};
             const postComments = comments.filter((c) => c.post_id === post.id);
             const topLevelComments = postComments.filter((c) => !c.parent_comment_id);
             const isCommentsOpen = Boolean(openComments[post.id]);
@@ -406,8 +634,13 @@ export default function CampusFeed({ onReportUser }) {
 
             return (
               <article
-                key={post.id} data-post-id={String(post.id)} className={highlightedPostId === String(post.id) ? "ring-2 ring-emerald-400/80 rounded-xl transition" : undefined}
-                className="rounded-xl bg-[#070a18] border border-slate-800 p-4 space-y-3"
+                key={post.id}
+                data-post-id={String(post.id)}
+                className={`rounded-xl bg-[#070a18] border border-slate-800 p-4 space-y-3 transition ${
+                  highlightedPostId === String(post.id)
+                    ? 'ring-2 ring-emerald-400/80'
+                    : ''
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -464,12 +697,14 @@ export default function CampusFeed({ onReportUser }) {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-col gap-3 border-t border-slate-800/80 pt-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <button
                       type="button"
                       onClick={() => handleToggleLike(post.id)}
-                      className={`inline-flex items-center gap-1 transition cursor-pointer ${
+                      disabled={Boolean(pendingLikes[post.id])}
+                      aria-label={likedByMe ? 'Unlike post' : 'Like post'}
+                      className={`inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
                         likedByMe ? 'text-pink-400 font-semibold' : 'text-slate-400 hover:text-pink-300'
                       }`}
                     >
@@ -490,18 +725,47 @@ export default function CampusFeed({ onReportUser }) {
 
                     <button
                       type="button"
+                      onClick={() => handleToggleRepost(post.id)}
+                      disabled={Boolean(pendingReposts[post.id])}
+                      aria-pressed={Boolean(engagement.isRepostedByMe)}
+                      className={`inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-50 ${
+                        engagement.isRepostedByMe
+                          ? 'font-semibold text-emerald-300'
+                          : 'text-slate-400 hover:text-emerald-300'
+                      }`}
+                    >
+                      <Repeat2 className="h-3.5 w-3.5" />
+                      <span>
+                        {engagement.isRepostedByMe ? 'Reposted' : 'Repost'}
+                      </span>
+                      <span>{engagement.repostCount || 0}</span>
+                    </button>
+
+                    <span
+                      className="inline-flex items-center gap-1 text-slate-400"
+                      aria-label={`${engagement.viewCount || 0} views`}
+                      title="Unique signed-in viewers"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>{engagement.viewCount || 0}</span>
+                    </span>
+
+                    <button
+                      type="button"
                       onClick={() => handleSharePost(post)}
                       className="inline-flex items-center gap-1 text-slate-400 hover:text-emerald-300 transition cursor-pointer"
                     >
                       <Share2 className="h-3.5 w-3.5" />
-                      <span>{copiedPostId === post.id ? 'Link copied' : 'Share'}</span>
+                      <span>{copiedPostId === post.id ? 'Link ready' : 'Share'}</span>
                     </button>
                     {sharedLinks[post.id] && (
                       <a
                         href={sharedLinks[post.id]}
+                        target="_blank"
+                        rel="noreferrer"
                         className="text-xs text-emerald-300 underline underline-offset-2 hover:text-emerald-200 truncate max-w-[220px]"
                       >
-                        Open post link
+                        Open link
                       </a>
                     )}
                   </div>
