@@ -1,5 +1,5 @@
 -- ============================================================================
--- KYU CONNECT — Phase 1 Core Schema, 18+ Guardrail & Row-Level Security
+-- KYU CONNECT — Phase 1 Core Schema & Row-Level Security
 -- ============================================================================
 
 create or replace function public.set_updated_at()
@@ -16,7 +16,9 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   kyu_email text unique not null,
   full_name text not null,
-  date_of_birth date not null check (date_of_birth <= (current_date - interval '18 years')),
+  username text,
+  user_code text,
+  date_of_birth date,
   registration_number text,
   school_faculty text,
   course text,
@@ -79,25 +81,34 @@ set search_path = public
 as $$
 declare
   v_email text;
+  v_full_name text;
   v_is_kyu boolean;
 begin
   v_email := lower(coalesce(new.email, ''));
+  if v_email = '' then
+    raise exception using errcode = '23502', message = 'Email is required to create a profile.';
+  end if;
+
+  v_full_name := coalesce(
+    nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+    nullif(split_part(v_email, '@', 1), ''),
+    'KyU Student'
+  );
   v_is_kyu := (v_email like '%@kyu.ac.ke' or v_email like '%@students.kyu.ac.ke');
 
   insert into public.profiles (
     id,
     kyu_email,
     full_name,
-    date_of_birth,
     is_kyu_verified
   )
   values (
     new.id,
     v_email,
-    coalesce(nullif(trim(new.raw_user_meta_data->>'full_name'), ''), 'KyU Student'),
-    (new.raw_user_meta_data->>'date_of_birth')::date,
+    v_full_name,
     v_is_kyu
-  );
+  )
+  on conflict (id) do nothing;
 
   return new;
 end;

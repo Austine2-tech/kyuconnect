@@ -44,9 +44,10 @@ export function AuthPortal() {
   const {
     user,
     profile,
-    signUpStudent,
+    sendEmailOtp,
+    verifySignupOtpAndRegister,
+    verifyRecoveryOtpAndReset,
     signInStudent,
-    sendPasswordReset,
     updatePassword,
     isPasswordRecovery,
     signOutStudent,
@@ -65,6 +66,8 @@ export function AuthPortal() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpRequestId, setOtpRequestId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [authView, setAuthView] = useState('form');
@@ -100,25 +103,6 @@ export function AuthPortal() {
       .then(({ data }) => setDirectoryMembers(data || []));
   }, [user, dirVersion]);
 
-  async function handleSendPasswordReset() {
-    setFeedback(null);
-    if (!emailIsValid) {
-      setFeedback({ type: 'error', text: 'Enter a valid email address.' });
-      return;
-    }
-    setSubmitting(true);
-    const result = await sendPasswordReset(normalizedEmail);
-    setSubmitting(false);
-    if (result.error) {
-      setFeedback({ type: 'error', text: result.error.message });
-    } else {
-      setFeedback({
-        type: 'success',
-        text: `Password reset link sent to ${normalizedEmail}. Check your inbox.`,
-      });
-    }
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
     setFeedback(null);
@@ -148,39 +132,148 @@ export function AuthPortal() {
     }
 
     if (!emailIsValid) {
-      setFeedback({ type: 'error', text: 'Enter a valid email address (any email domain is allowed).' });
+      setFeedback({ type: 'error', text: 'Enter a valid email address (any email provider is allowed).' });
       return;
     }
 
+    // Step 1 of forgot password: send 6-digit recovery OTP via Nodemailer
     if (authView === 'forgot') {
-      await handleSendPasswordReset();
+      setSubmitting(true);
+      const result = await sendEmailOtp({ email: normalizedEmail, purpose: 'recovery' });
+      setSubmitting(false);
+      if (result.error) {
+        setFeedback({ type: 'error', text: result.error.message });
+        return;
+      }
+      if (!result.data?.requestId) {
+        setFeedback({ type: 'error', text: 'Could not track the recovery code. Please request a new one.' });
+        return;
+      }
+      setOtpCode('');
+      setOtpRequestId(result.data.requestId);
+      setNewPassword('');
+      setConfirmPassword('');
+      setAuthView('recovery-otp');
+      setFeedback({
+        type: 'success',
+        text: `6-digit recovery code sent to ${normalizedEmail}. Enter it below with your new password.`,
+      });
       return;
     }
 
+    // Step 2 of forgot password: verify OTP and reset password
+    if (authView === 'recovery-otp') {
+      if (!/^\d{6}$/.test(otpCode.trim())) {
+        setFeedback({ type: 'error', text: 'Enter the 6-digit recovery code sent to your email.' });
+        return;
+      }
+      if (newPassword.length < 6) {
+        setFeedback({ type: 'error', text: 'New password must be at least 6 characters.' });
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setFeedback({ type: 'error', text: 'New passwords do not match.' });
+        return;
+      }
+      setSubmitting(true);
+      const res = await verifyRecoveryOtpAndReset({
+        email: normalizedEmail,
+        code: otpCode,
+        newPassword,
+        otpRequestId,
+      });
+      setSubmitting(false);
+      if (res.error) {
+        setFeedback({ type: 'error', text: res.error.message });
+        return;
+      }
+      setOtpCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPassword('');
+      setOtpRequestId('');
+      setAuthView('form');
+      setMode('login');
+      setFeedback({
+        type: 'success',
+        text: 'Password reset! Sign in with your email and new password.',
+      });
+      return;
+    }
+
+    // Step 2 of sign up: verify OTP and create confirmed account
+    if (mode === 'signup' && authView === 'signup-otp') {
+      if (!/^\d{6}$/.test(otpCode.trim())) {
+        setFeedback({ type: 'error', text: 'Enter the 6-digit verification code sent to your email.' });
+        return;
+      }
+      setSubmitting(true);
+      const res = await verifySignupOtpAndRegister({
+        fullName,
+        email: normalizedEmail,
+        password,
+        code: otpCode,
+        otpRequestId,
+      });
+      setSubmitting(false);
+      if (res.error) {
+        setFeedback({ type: 'error', text: res.error.message });
+        return;
+      }
+      setOtpCode('');
+      setOtpRequestId('');
+      setAuthView('form');
+      if (res.data?.session) {
+        setFeedback({
+          type: 'success',
+          text: 'Email verified and account created! Complete your campus profile below.',
+        });
+      } else {
+        setMode('login');
+        setFeedback({
+          type: 'success',
+          text: 'Email verified and account created! Sign in with your email and password.',
+        });
+      }
+      return;
+    }
+
+    // Step 1 of sign up: send 6-digit verification OTP via Nodemailer
+    if (mode === 'signup') {
+      if (password.length < 6) {
+        setFeedback({ type: 'error', text: 'Password must be at least 6 characters.' });
+        return;
+      }
+      setSubmitting(true);
+      const result = await sendEmailOtp({ email: normalizedEmail, purpose: 'signup' });
+      setSubmitting(false);
+      if (result.error) {
+        setFeedback({ type: 'error', text: result.error.message });
+        return;
+      }
+      if (!result.data?.requestId) {
+        setFeedback({ type: 'error', text: 'Could not track the verification code. Please request a new one.' });
+        return;
+      }
+      setOtpCode('');
+      setOtpRequestId(result.data.requestId);
+      setAuthView('signup-otp');
+      setFeedback({
+        type: 'success',
+        text:
+          result.data?.message ||
+          `A 6-digit verification code was sent to ${normalizedEmail}. Enter it below to activate your account.`,
+      });
+      return;
+    }
+
+    // Standard email + password sign in
     setSubmitting(true);
-    const result =
-      mode === 'signup'
-        ? await signUpStudent({ fullName, email: normalizedEmail, password })
-        : await signInStudent({ email: normalizedEmail, password });
+    const result = await signInStudent({ email: normalizedEmail, password });
     setSubmitting(false);
 
     if (result.error) {
       setFeedback({ type: 'error', text: result.error.message });
-      return;
-    }
-
-    if (mode === 'signup') {
-      if (result.data?.session) {
-        setFeedback({
-          type: 'success',
-          text: 'Account created! Complete your campus profile below.',
-        });
-      } else {
-        setFeedback({
-          type: 'success',
-          text: `Account registered for ${normalizedEmail}. If email confirmation is enabled in Supabase, check your inbox, or switch to Sign In.`,
-        });
-      }
     }
   }
 
@@ -199,7 +292,13 @@ export function AuthPortal() {
   ];
 
   return (
-    <main className="relative min-h-screen bg-[#060813] text-slate-100 flex items-center justify-center py-8 px-4 sm:px-6 overflow-x-hidden">
+    <main
+      className={`relative min-h-screen bg-[#060813] text-slate-100 overflow-x-hidden ${
+        showActiveSession
+          ? 'w-full'
+          : 'flex items-center justify-center py-8 px-4 sm:px-6'
+      }`}
+    >
       {!heroImgError && (
         <img
           src="/kyu-connect.jpeg"
@@ -210,8 +309,20 @@ export function AuthPortal() {
       )}
       <div className="fixed inset-0 bg-gradient-to-b from-[#060813]/80 via-[#060813]/85 to-[#060813] pointer-events-none" />
 
-      <div className="relative z-10 max-w-xl w-full rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md overflow-hidden shadow-2xl">
-        <div className="relative h-28 w-full bg-gradient-to-r from-purple-900/80 via-[#15193b] to-pink-900/70 overflow-hidden">
+      <div
+        className={`relative z-10 w-full overflow-hidden ${
+          showActiveSession
+            ? 'min-h-screen bg-[#060813]/95'
+            : 'max-w-xl rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md shadow-2xl'
+        }`}
+      >
+        <div
+          className={`relative w-full overflow-hidden ${
+            showActiveSession
+              ? 'h-16 border-b border-slate-800 bg-[#0d1126]'
+              : 'h-28 bg-gradient-to-r from-purple-900/80 via-[#15193b] to-pink-900/70'
+          }`}
+        >
           {!heroImgError && (
             <img
               src="/kyu-connect.jpeg"
@@ -226,7 +337,13 @@ export function AuthPortal() {
           </div>
         </div>
 
-        <div className="p-6 sm:p-7 -mt-6 relative">
+        <div
+          className={
+            showActiveSession
+              ? 'relative mx-auto max-w-7xl p-4 sm:p-6 lg:p-8'
+              : 'p-6 sm:p-7 -mt-6 relative'
+          }
+        >
           <div className="flex items-center justify-between gap-3 mb-5">
             <div className="flex items-center gap-3">
               <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-600/30 shrink-0">
@@ -358,40 +475,43 @@ export function AuthPortal() {
             />
           ) : (
             <>
-              {!isPasswordRecovery && authView !== 'set-password' && (
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#070a18] p-1 border border-slate-800 mb-5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('signup');
-                      setAuthView('form');
-                      setFeedback(null);
-                    }}
-                    className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      mode === 'signup'
-                        ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Join KYU CONNECT
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('login');
-                      setAuthView('form');
-                      setFeedback(null);
-                    }}
-                    className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      mode === 'login'
-                        ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Member Login
-                  </button>
-                </div>
-              )}
+              {!isPasswordRecovery &&
+                authView !== 'set-password' &&
+                authView !== 'signup-otp' &&
+                authView !== 'recovery-otp' && (
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#070a18] p-1 border border-slate-800 mb-5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('signup');
+                        setAuthView('form');
+                        setFeedback(null);
+                      }}
+                      className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        mode === 'signup'
+                          ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Join KYU CONNECT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setAuthView('form');
+                        setFeedback(null);
+                      }}
+                      className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        mode === 'login'
+                          ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Member Login
+                    </button>
+                  </div>
+                )}
 
               <form onSubmit={handleSubmit} className="space-y-3.5 text-sm">
                 {mode === 'signup' && authView === 'form' && (
@@ -411,29 +531,32 @@ export function AuthPortal() {
                   </div>
                 )}
 
-                {!isPasswordRecovery && authView !== 'set-password' && (
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1">Email Address</label>
-                    <div className="relative">
-                      <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
-                      />
+                {!isPasswordRecovery &&
+                  authView !== 'set-password' &&
+                  authView !== 'signup-otp' &&
+                  authView !== 'recovery-otp' && (
+                    <div>
+                      <label className="block text-xs text-slate-300 mb-1">Email Address</label>
+                      <div className="relative">
+                        <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                        <input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="you@example.com"
+                          className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
+                        />
+                      </div>
+                      {email.length > 0 && !emailIsValid && (
+                        <p className="text-[11px] mt-1 text-amber-400">
+                          Enter a valid email address (any email provider is allowed).
+                        </p>
+                      )}
                     </div>
-                    {email.length > 0 && !emailIsValid && (
-                      <p className="text-[11px] mt-1 text-amber-400">
-                        Enter a valid email address (any email provider is allowed).
-                      </p>
-                    )}
-                  </div>
-                )}
+                  )}
 
-                {authView === 'form' && !isPasswordRecovery && (
+                {mode === 'signup' && authView === 'form' && (
                   <div>
                     <label className="block text-xs text-slate-300 mb-1">Password</label>
                     <div className="relative">
@@ -447,6 +570,110 @@ export function AuthPortal() {
                         placeholder="At least 6 characters"
                         className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
                       />
+                    </div>
+                  </div>
+                )}
+
+                {mode === 'login' && authView === 'form' && (
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">Password</label>
+                    <div className="relative">
+                      <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Your password"
+                        className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {authView === 'signup-otp' && (
+                  <div className="space-y-2.5 rounded-xl border border-purple-500/30 bg-[#070a18] p-3.5">
+                    <label className="block text-xs font-semibold text-purple-200">
+                      6-Digit Email Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      placeholder="Enter 6-digit OTP"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                      className="w-full rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-sm font-mono tracking-widest text-white focus:border-pink-500 focus:outline-none"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span>Sent to {normalizedEmail}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthView('form');
+                          setOtpCode('');
+                          setOtpRequestId('');
+                          setFeedback(null);
+                        }}
+                        className="text-pink-400 hover:underline cursor-pointer"
+                      >
+                        Change details
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {authView === 'recovery-otp' && (
+                  <div className="space-y-3 rounded-xl border border-purple-500/30 bg-[#070a18] p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-purple-200">Reset Password via Email OTP</span>
+                      <span className="text-[11px] text-slate-400">{normalizedEmail}</span>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      placeholder="Enter 6-digit recovery code"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                      className="w-full rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-sm font-mono tracking-widest text-white focus:border-pink-500 focus:outline-none"
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      placeholder="New password (min 6 characters)"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-xs text-white focus:border-pink-500 focus:outline-none"
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      placeholder="Confirm new password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-xs text-white focus:border-pink-500 focus:outline-none"
+                    />
+                    <div className="flex justify-end text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthView('form');
+                          setOtpCode('');
+                          setOtpRequestId('');
+                          setNewPassword('');
+                          setConfirmPassword('');
+                          setFeedback(null);
+                        }}
+                        className="text-pink-400 hover:underline cursor-pointer"
+                      >
+                        Back to login
+                      </button>
                     </div>
                   </div>
                 )}
@@ -475,20 +702,24 @@ export function AuthPortal() {
                   </div>
                 )}
 
-                {!isPasswordRecovery && authView !== 'set-password' && mode === 'login' && (
-                  <div className="flex items-center justify-end text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthView(authView === 'forgot' ? 'form' : 'forgot');
-                        setFeedback(null);
-                      }}
-                      className="text-pink-400 hover:underline cursor-pointer"
-                    >
-                      {authView === 'forgot' ? 'Back to password sign in' : 'Forgot password?'}
-                    </button>
-                  </div>
-                )}
+                {!isPasswordRecovery &&
+                  authView !== 'set-password' &&
+                  authView !== 'signup-otp' &&
+                  authView !== 'recovery-otp' &&
+                  mode === 'login' && (
+                    <div className="flex items-center justify-end text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthView(authView === 'forgot' ? 'form' : 'forgot');
+                          setFeedback(null);
+                        }}
+                        className="text-pink-400 hover:underline cursor-pointer"
+                      >
+                        {authView === 'forgot' ? 'Back to password sign in' : 'Forgot password? (Email OTP)'}
+                      </button>
+                    </div>
+                  )}
 
                 {feedback && (
                   <div
@@ -516,10 +747,14 @@ export function AuthPortal() {
                     ? 'Processing...'
                     : isPasswordRecovery || authView === 'set-password'
                     ? 'Save New Password'
+                    : authView === 'signup-otp'
+                    ? 'Verify OTP & Create Account'
+                    : authView === 'recovery-otp'
+                    ? 'Verify OTP & Reset Password'
                     : authView === 'forgot'
-                    ? 'Send Password Reset Link'
+                    ? 'Send Recovery OTP'
                     : mode === 'signup'
-                    ? 'Create Account with Email'
+                    ? 'Send Email Verification OTP'
                     : 'Sign In to KYU CONNECT'}
                 </button>
               </form>

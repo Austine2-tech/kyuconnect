@@ -3,6 +3,10 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 const AuthContext = createContext(null);
 
+const OTP_API_BASE = (
+  import.meta.env.VITE_OTP_API_URL || 'http://localhost:4000'
+).replace(/\/+$/, '');
+
 export function isValidEmail(emailStr = '') {
   const cleaned = String(emailStr || '').trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned);
@@ -28,6 +32,32 @@ function formatAuthError(err, fallback = 'Unable to complete authentication requ
     if (parts.length > 0) return parts.join(' ');
   }
   return fallback;
+}
+
+async function postOtpApi(path, payload) {
+  const response = await fetch(`${OTP_API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    return {
+      data: null,
+      error: {
+        message: formatAuthError(
+          data?.error,
+          `OTP request failed [status: ${response.status}]`
+        ),
+      },
+    };
+  }
+  return { data, error: null };
 }
 
 export function AuthProvider({ children }) {
@@ -93,37 +123,74 @@ export function AuthProvider({ children }) {
     };
   }, [fetchProfile]);
 
-  async function signUpStudent({ fullName, email, password }) {
-    if (!supabase) return { error: { message: 'Supabase client is not configured.' } };
-
+  async function sendEmailOtp({ email, purpose = 'signup' }) {
     const normalizedEmail = String(email || '').trim().toLowerCase();
     if (!isValidEmail(normalizedEmail)) {
       return {
-        error: {
-          message: 'Enter a valid email address (any email provider is accepted).',
-        },
+        data: null,
+        error: { message: 'Enter a valid email address (any email provider is allowed).' },
       };
     }
+    return postOtpApi('/api/send-otp', {
+      email: normalizedEmail,
+      purpose: purpose === 'recovery' ? 'recovery' : 'signup',
+    });
+  }
 
-    try {
-      const { data, error } = await supabase.auth.signUp({
-        email: normalizedEmail,
-        password,
-        options: {
-          data: {
-            full_name: String(fullName || '').trim(),
-            email: normalizedEmail,
-          },
-        },
-      });
+  async function verifySignupOtpAndRegister({
+    fullName,
+    email,
+    password,
+    code,
+    otpRequestId,
+  }) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const verifyRes = await postOtpApi('/api/verify-otp', {
+      email: normalizedEmail,
+      code: String(code || '').trim(),
+      password,
+      fullName: String(fullName || '').trim(),
+      otpRequestId,
+      purpose: 'signup',
+    });
+    if (verifyRes.error) return verifyRes;
 
+    if (!supabase) {
+      return { data: verifyRes.data, error: null };
+    }
+
+    const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+      email: normalizedEmail,
+      password,
+    });
+
+    if (signInErr) {
       return {
-        data,
-        error: error ? { message: formatAuthError(error) } : null,
+        data: verifyRes.data,
+        error: { message: formatAuthError(signInErr) },
       };
-    } catch (error) {
-      return { data: null, error: { message: formatAuthError(error) } };
     }
+
+    if (signInData?.session) {
+      setSession(signInData.session);
+      await fetchProfile(signInData.session.user.id);
+    }
+
+    return {
+      data: { ...verifyRes.data, session: signInData?.session || null },
+      error: null,
+    };
+  }
+
+  async function verifyRecoveryOtpAndReset({ email, code, newPassword, otpRequestId }) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    return postOtpApi('/api/verify-otp', {
+      email: normalizedEmail,
+      code: String(code || '').trim(),
+      password: newPassword,
+      otpRequestId,
+      purpose: 'recovery',
+    });
   }
 
   async function signInStudent({ email, password }) {
@@ -146,24 +213,7 @@ export function AuthProvider({ children }) {
   }
 
   async function sendPasswordReset(email) {
-    if (!supabase) return { error: { message: 'Supabase client is not configured.' } };
-
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    if (!isValidEmail(normalizedEmail)) {
-      return {
-        error: {
-          message: 'Enter a valid email address to receive a password reset link.',
-        },
-      };
-    }
-
-    const redirectTo =
-      typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
-
-    const { data, error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-      redirectTo,
-    });
-    return { data, error: error ? { message: formatAuthError(error) } : null };
+    return sendEmailOtp({ email, purpose: 'recovery' });
   }
 
   async function updatePassword(newPassword) {
@@ -196,7 +246,9 @@ export function AuthProvider({ children }) {
         profile,
         loading,
         isSupabaseConfigured,
-        signUpStudent,
+        sendEmailOtp,
+        verifySignupOtpAndRegister,
+        verifyRecoveryOtpAndReset,
         signInStudent,
         sendPasswordReset,
         updatePassword,
