@@ -5,11 +5,10 @@ import {
   Save,
   GraduationCap,
   Sparkles,
-  ImagePlus,
-  UserRound,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
 const KYU_SCHOOLS = [
   'School of Computing & Information Technology',
@@ -40,14 +39,8 @@ export default function ProfileSetup({ onSaved }) {
   const [lookingFor, setLookingFor] = useState(LOOKING_FOR_OPTIONS[0]);
   const [interestsInput, setInterestsInput] = useState('');
   const [bio, setBio] = useState('');
-  const [avatarFile, setAvatarFile] = useState(null);
-  const [avatarPreview, setAvatarPreview] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
-
-  useEffect(() => () => {
-    if (avatarPreview.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
-  }, [avatarPreview]);
 
   useEffect(() => {
     if (profile) {
@@ -64,28 +57,6 @@ export default function ProfileSetup({ onSaved }) {
     }
   }, [profile]);
 
-  function handleSelectAvatar(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowedTypes.includes(file.type)) {
-      setStatus({ type: 'error', text: 'Choose a JPEG, PNG, WebP, or GIF image.' });
-      e.target.value = '';
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setStatus({ type: 'error', text: 'Profile pictures must be smaller than 5 MB.' });
-      e.target.value = '';
-      return;
-    }
-
-    setAvatarFile(file);
-    setAvatarPreview(URL.createObjectURL(file));
-    setStatus(null);
-  }
-
   async function handleSaveProfile(e) {
     e.preventDefault();
     if (!supabase || !user) return;
@@ -99,87 +70,39 @@ export default function ProfileSetup({ onSaved }) {
       .filter(Boolean)
       .slice(0, 8);
 
-    let uploadedAvatarPath = '';
-    let avatarUrl = profile?.avatar_url || null;
-    if (avatarFile) {
-      const extensionByType = {
-        'image/jpeg': 'jpg',
-        'image/png': 'png',
-        'image/webp': 'webp',
-        'image/gif': 'gif',
-      };
-      const extension = extensionByType[avatarFile.type];
-      uploadedAvatarPath = `${user.id}/avatars/${Date.now()}.${extension}`;
-      const { error: uploadError } = await supabase.storage
-        .from('campus-media')
-        .upload(uploadedAvatarPath, avatarFile, {
-          upsert: false,
-          contentType: avatarFile.type,
-        });
-
-      if (uploadError) {
-        setSaving(false);
-        setStatus({ type: 'error', text: `Profile picture upload failed: ${uploadError.message}` });
+    try {
+      const validation = await validateUserText(
+        supabase,
+        'profile',
+        `${fullName}\n${bio}\n${parsedInterests.join(' ')}`
+      );
+      if (!validation.allowed) {
+        setStatus({ type: 'error', text: CONTACT_SHARING_NOTICE });
         return;
       }
 
-      avatarUrl = supabase.storage
-        .from('campus-media')
-        .getPublicUrl(uploadedAvatarPath).data?.publicUrl;
-      if (!avatarUrl) {
-        const { error: cleanupError } = await supabase.storage
-          .from('campus-media')
-          .remove([uploadedAvatarPath]);
-        if (cleanupError) {
-          console.error('Unable to remove uploaded profile picture:', cleanupError);
-        }
-        setSaving(false);
-        setStatus({ type: 'error', text: 'Could not create a URL for the profile picture.' });
-        return;
-      }
+      const { error } = await supabase.rpc('update_my_profile', {
+        p_full_name: fullName.trim(),
+        p_registration_number: regNumber.trim() || null,
+        p_whatsapp_phone: whatsappPhone.trim() || null,
+        p_school_faculty: schoolFaculty,
+        p_course: course.trim() || null,
+        p_year_of_study: Number(yearOfStudy) || 1,
+        p_gender: gender,
+        p_looking_for: lookingFor,
+        p_interests: parsedInterests,
+        p_bio: bio.trim(),
+      });
+      if (error) throw error;
+
+      await refreshProfile();
+      setStatus({ type: 'success', text: 'Your private account details have been saved.' });
+      if (onSaved) onSaved();
+    } catch (error) {
+      setStatus({ type: 'error', text: error.message || 'Could not save your profile.' });
+    } finally {
+      setSaving(false);
     }
-
-    const updates = {
-      full_name: fullName.trim(),
-      avatar_url: avatarUrl,
-      registration_number: regNumber.trim() || null,
-      whatsapp_phone: whatsappPhone.trim() || null,
-      school_faculty: schoolFaculty,
-      course: course.trim() || null,
-      year_of_study: Number(yearOfStudy) || 1,
-      gender,
-      looking_for: lookingFor,
-      interests: parsedInterests,
-      bio: bio.trim(),
-      is_profile_complete: Boolean(fullName.trim() && course.trim()),
-    };
-
-    const { error } = await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('id', user.id);
-
-    setSaving(false);
-
-    if (error) {
-      if (uploadedAvatarPath) {
-        const { error: cleanupError } = await supabase.storage
-          .from('campus-media')
-          .remove([uploadedAvatarPath]);
-        if (cleanupError) {
-          console.error('Unable to remove profile picture after profile save failed:', cleanupError);
-        }
-      }
-      setStatus({ type: 'error', text: error.message });
-      return;
-    }
-
-    await refreshProfile();
-    setAvatarFile(null);
-    setAvatarPreview('');
-    setSaving(false);
-    setStatus({ type: 'success', text: 'Your KyU student profile has been saved.' });
-    if (onSaved) onSaved();
   }
 
   return (
@@ -189,6 +112,10 @@ export default function ProfileSetup({ onSaved }) {
           <GraduationCap className="h-4 w-4 text-pink-400" />
           <span>Kirinyaga University Student Profile</span>
         </div>
+        <p className="text-xs text-slate-400">
+          Your real name, registration number, and phone number are private to you and authorized
+          administrators. Other members see your anonymous ID.
+        </p>
         {profile?.is_profile_complete && (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 px-2.5 py-0.5 text-[11px] text-emerald-300">
             <Sparkles className="h-3 w-3" /> Complete
@@ -208,36 +135,6 @@ export default function ProfileSetup({ onSaved }) {
           />
         </div>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#070a18] p-4 sm:flex-row sm:items-center">
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126]">
-            {avatarPreview || profile?.avatar_url ? (
-              <img
-                src={avatarPreview || profile.avatar_url}
-                alt="Profile picture preview"
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <UserRound className="h-9 w-9 text-slate-500" />
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-sm font-semibold text-white">Profile Picture</p>
-            <p className="text-xs text-slate-400">
-              JPEG, PNG, WebP, or GIF. Maximum size 5 MB. Save your profile to apply changes.
-            </p>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs font-medium text-purple-200 transition hover:border-purple-500/60">
-              <ImagePlus className="h-4 w-4" />
-              {avatarFile || profile?.avatar_url ? 'Change Photo' : 'Choose Photo'}
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                onChange={handleSelectAvatar}
-                className="hidden"
-              />
-            </label>
-          </div>
-        </div>
-
         <div>
           <label className="block text-xs text-slate-300 mb-1">Registration Number (Optional)</label>
           <input
@@ -252,7 +149,7 @@ export default function ProfileSetup({ onSaved }) {
 
       <div>
         <label className="block text-xs text-slate-300 mb-1">
-          Phone / WhatsApp (Shared Only After Admin Approval)
+          Phone / WhatsApp (Private to you and admins; never shared)
         </label>
         <input
           type="tel"

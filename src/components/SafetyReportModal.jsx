@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ShieldAlert, X, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
 const REPORT_REASONS = [
   'Suspicious or impersonating account',
@@ -27,24 +28,30 @@ export default function SafetyReportModal({ targetMember, onClose }) {
     setSubmitting(true);
     setFeedback(null);
 
-    const { error } = await supabase.from('safety_reports').insert({
-      reporter_id: user.id,
-      reported_user_id: targetMember.id,
-      reason,
-      details: details.trim() || null,
-    });
+    try {
+      const validation = await validateUserText(supabase, 'safety_report', details.trim());
+      if (!validation.allowed) {
+        setFeedback({ type: 'error', text: CONTACT_SHARING_NOTICE });
+        return;
+      }
 
-    setSubmitting(false);
+      const { error } = await supabase.from('safety_reports').insert({
+        reporter_id: user.id,
+        reported_user_id: targetMember.id,
+        reason,
+        details: details.trim() || null,
+      });
+      if (error) throw error;
 
-    if (error) {
-      setFeedback({ type: 'error', text: error.message });
-      return;
+      setFeedback({
+        type: 'success',
+        text: 'Safety report submitted to KYU CONNECT moderation. Thank you for helping keep campus safe.',
+      });
+    } catch (error) {
+      setFeedback({ type: 'error', text: error.message || 'Could not submit this report.' });
+    } finally {
+      setSubmitting(false);
     }
-
-    setFeedback({
-      type: 'success',
-      text: 'Safety report submitted to KYU CONNECT moderation. Thank you for helping keep campus safe.',
-    });
   }
 
   return (
@@ -57,7 +64,7 @@ export default function SafetyReportModal({ targetMember, onClose }) {
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">Report Campus Member</h3>
-              <p className="text-xs text-slate-400">{targetMember.full_name}</p>
+              <p className="text-xs font-mono text-slate-400">{targetMember.user_code || 'KyU member'}</p>
             </div>
           </div>
           <button

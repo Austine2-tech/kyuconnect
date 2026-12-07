@@ -3,8 +3,9 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 const AuthContext = createContext(null);
 
+const configuredOtpApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
 const OTP_API_BASE = (
-  import.meta.env.VITE_OTP_API_URL || 'http://localhost:4000'
+  configuredOtpApiUrl || (import.meta.env.DEV ? 'http://localhost:4000' : '')
 ).replace(/\/+$/, '');
 
 export function isValidEmail(emailStr = '') {
@@ -35,29 +36,56 @@ function formatAuthError(err, fallback = 'Unable to complete authentication requ
 }
 
 async function postOtpApi(path, payload) {
-  const response = await fetch(`${OTP_API_BASE}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-  if (!response.ok) {
+  if (!OTP_API_BASE) {
     return {
       data: null,
       error: {
-        message: formatAuthError(
-          data?.error,
-          `OTP request failed [status: ${response.status}]`
-        ),
+        message: 'OTP service is not configured for this website. Set VITE_OTP_API_URL to the deployed backend URL.',
       },
     };
   }
-  return { data, error: null };
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45_000);
+
+  try {
+    const response = await fetch(`${OTP_API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+    }
+
+    if (!response.ok) {
+      return {
+        data: null,
+        error: {
+          message: formatAuthError(
+            data?.error,
+            `OTP request failed [status: ${response.status}]`
+          ),
+        },
+      };
+    }
+    return { data, error: null };
+  } catch (error) {
+    return {
+      data: null,
+      error: {
+        message: controller.signal.aborted || error?.name === 'AbortError'
+          ? 'The OTP request timed out. The email may still arrive; check your inbox and spam folder before requesting another code.'
+          : 'Could not connect to the OTP service. Check the backend URL and allowed site origin, then try again.',
+      },
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export function AuthProvider({ children }) {
@@ -71,15 +99,13 @@ export function AuthProvider({ children }) {
       setProfile(null);
       return null;
     }
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single();
-    if (!error && data) {
-      setProfile(data);
-      return data;
+    const { data, error } = await supabase.rpc('get_my_profile');
+    const ownProfile = Array.isArray(data) ? data[0] : data;
+    if (!error && ownProfile) {
+      setProfile(ownProfile);
+      return ownProfile;
     }
+    if (error) console.error('Unable to load private profile details:', error);
     setProfile(null);
     return null;
   }, []);

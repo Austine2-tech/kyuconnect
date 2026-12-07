@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
 const CATEGORIES = ['Event', 'Birthday', 'Hike', 'Pool Party', 'Football Match'];
 
@@ -36,7 +37,6 @@ export default function CampusEventsHub() {
   const [venue, setVenue] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [entryFeeKes, setEntryFeeKes] = useState('0');
-  const [posterUrl, setPosterUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
@@ -59,9 +59,8 @@ export default function CampusEventsHub() {
           venue,
           event_date,
           entry_fee_kes,
-          poster_url,
           created_at,
-          creator:profiles!campus_events_creator_id_fkey(full_name, username, user_code)
+          creator:profiles!campus_events_creator_id_fkey(user_code)
         `
         )
         .order('event_date', { ascending: true }),
@@ -112,32 +111,41 @@ export default function CampusEventsHub() {
     }
 
     setSubmitting(true);
-    const { error } = await supabase.from('campus_events').insert({
-      creator_id: user.id,
-      category,
-      title: title.trim(),
-      description: description.trim(),
-      venue: venue.trim(),
-      event_date: new Date(eventDate).toISOString(),
-      entry_fee_kes: parsedFee,
-      poster_url: posterUrl.trim() || null,
-    });
-    setSubmitting(false);
+    try {
+      const validation = await validateUserText(
+        supabase,
+        'event',
+        `${title.trim()}\n${description.trim()}\n${venue.trim()}`
+      );
+      if (!validation.allowed) {
+        setFeedback({ type: 'error', text: CONTACT_SHARING_NOTICE });
+        return;
+      }
 
-    if (error) {
-      setFeedback({ type: 'error', text: error.message });
-      return;
+      const { error } = await supabase.from('campus_events').insert({
+        creator_id: user.id,
+        category,
+        title: title.trim(),
+        description: description.trim(),
+        venue: venue.trim(),
+        event_date: new Date(eventDate).toISOString(),
+        entry_fee_kes: parsedFee,
+      });
+      if (error) throw error;
+
+      setTitle('');
+      setDescription('');
+      setVenue('');
+      setEventDate('');
+      setEntryFeeKes('0');
+      setShowCreateForm(false);
+      setFeedback({ type: 'success', text: 'Campus event published!' });
+      await loadEventsAndRsvps();
+    } catch (error) {
+      setFeedback({ type: 'error', text: error.message || 'Could not publish this event.' });
+    } finally {
+      setSubmitting(false);
     }
-
-    setTitle('');
-    setDescription('');
-    setVenue('');
-    setEventDate('');
-    setEntryFeeKes('0');
-    setPosterUrl('');
-    setShowCreateForm(false);
-    setFeedback({ type: 'success', text: 'Campus event published!' });
-    loadEventsAndRsvps();
   }
 
   async function handleToggleRsvp(eventId) {
@@ -303,17 +311,6 @@ export default function CampusEventsHub() {
           </div>
 
           <div>
-            <label className="block text-slate-300 mb-1">Poster Image URL (Optional)</label>
-            <input
-              type="url"
-              value={posterUrl}
-              onChange={(e) => setPosterUrl(e.target.value)}
-              placeholder="https://..."
-              className="w-full rounded-lg bg-[#0d1126] border border-slate-800 px-3 py-2 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
             <label className="block text-slate-300 mb-1">Details</label>
             <textarea
               rows={3}
@@ -359,14 +356,6 @@ export default function CampusEventsHub() {
                 key={ev.id}
                 className="rounded-xl bg-[#070a18] border border-slate-800 overflow-hidden space-y-2.5"
               >
-                {ev.poster_url && (
-                  <img
-                    src={ev.poster_url}
-                    alt={ev.title}
-                    className="h-36 w-full object-cover border-b border-slate-800"
-                  />
-                )}
-
                 <div className="p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1">
@@ -399,8 +388,7 @@ export default function CampusEventsHub() {
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
                     <span className="text-[11px] text-slate-400">
-                      By {ev.creator?.full_name || 'KyU Student'}
-                      {ev.creator?.user_code ? ` (${ev.creator.user_code})` : ''}
+                      By {ev.creator?.user_code || 'KyU member'}
                     </span>
 
                     <div className="flex items-center gap-2">
