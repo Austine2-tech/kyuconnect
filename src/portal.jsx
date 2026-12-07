@@ -3,6 +3,8 @@ import {
   ShieldCheck,
   Sparkles,
   MapPin,
+  LayoutDashboard,
+  ChevronDown,
   Lock,
   Mail,
   User,
@@ -21,6 +23,10 @@ import SafetyReportModal from './components/SafetyReportModal';
 import CampusFeed from './components/CampusFeed';
 import UmalayaHub from './components/UmalayaHub';
 import { AdminDashboard } from './components/AdminDashboard';
+import LostAndFoundHub from './components/LostAndFoundHub';
+import ConfessionHub from './components/ConfessionHub';
+import HiringHub from './components/HiringHub';
+import TrendingMoviesHub from './components/TrendingMoviesHub';
 
 const PATH_TO_TAB = {
   '/': 'feed',
@@ -33,6 +39,10 @@ const PATH_TO_TAB = {
   '/intros': 'intros',
   '/profile': 'profile',
   '/admin': 'admin',
+  '/lost-and-found': 'lost-found',
+  '/confessions': 'confessions',
+  '/hiring': 'hiring',
+  '/trending-movies': 'trending-movies',
 };
 
 function getTabFromPath(pathname = '/') {
@@ -58,6 +68,7 @@ export function AuthPortal() {
   const [activeTab, setActiveTab] = useState(() =>
     typeof window !== 'undefined' ? getTabFromPath(window.location.pathname) : 'feed'
   );
+  const [dashboardOpen, setDashboardOpen] = useState(false);
   const [directoryMembers, setDirectoryMembers] = useState([]);
   const [selectedIntroTarget, setSelectedIntroTarget] = useState('');
   const [reportingMember, setReportingMember] = useState(null);
@@ -82,6 +93,7 @@ export function AuthPortal() {
   useEffect(() => {
     const handlePopState = () => {
       setActiveTab(getTabFromPath(window.location.pathname));
+      setDashboardOpen(false);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -280,14 +292,16 @@ export function AuthPortal() {
   const showActiveSession = Boolean(user) && !isPasswordRecovery && authView !== 'set-password';
 
   const navItems = [
-    { id: 'feed', label: 'Feed', path: '/feed' },
     { id: 'umalaya', label: 'Umalaya', path: '/umalaya' },
     { id: 'directory', label: 'Directory', path: '/directory' },
     { id: 'support', label: 'Support', path: '/support' },
     { id: 'market', label: 'Market', path: '/market' },
     { id: 'events', label: 'Events', path: '/events' },
     { id: 'intros', label: 'Intros', path: '/intros' },
-    { id: 'profile', label: 'Profile', path: '/profile' },
+    { id: 'lost-found', label: 'Lost & Found', path: '/lost-and-found' },
+    { id: 'confessions', label: 'Confessions', path: '/confessions' },
+    { id: 'hiring', label: 'Hiring', path: '/hiring' },
+    { id: 'trending-movies', label: 'Trending Movies', path: '/trending-movies' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin', path: '/admin' }] : []),
   ];
 
@@ -389,31 +403,81 @@ export function AuthPortal() {
                 </span>
               </div>
 
-              <nav aria-label="Primary pages" className="rounded-2xl border border-slate-800/90 bg-[#070a18]/90 p-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  {navItems.map((item) => {
-                    const active = activeTab === item.id;
-                    return (
-                      <a
-                        key={item.id}
-                        href={item.path}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigateToTab(item.id, item.path);
-                        }}
-                        aria-current={active ? 'page' : undefined}
-                        className={`inline-flex items-center justify-center whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                          active
-                            ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                            : 'bg-[#0c1126] text-slate-300 border border-slate-800 hover:border-purple-500/50 hover:text-white'
-                        }`}
-                      >
-                        {item.label}
-                      </a>
-                    );
-                  })}
-                </div>
-              </nav>
+              <div className="relative flex items-center gap-2">
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToTab('feed', '/');
+                  }}
+                  aria-current={activeTab === 'feed' ? 'page' : undefined}
+                  className={`inline-flex items-center rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                    activeTab === 'feed'
+                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                      : 'border border-slate-800 bg-[#0c1126] text-slate-300 hover:border-purple-500/50 hover:text-white'
+                  }`}
+                >
+                  Home Feed
+                </a>
+                <button
+                  type="button"
+                  aria-expanded={dashboardOpen}
+                  aria-controls="dashboard-module-menu"
+                  onClick={() => setDashboardOpen((open) => !open)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-purple-500/60 hover:text-white cursor-pointer"
+                >
+                  <LayoutDashboard className="h-4 w-4 text-purple-300" />
+                  Dashboard
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      dashboardOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {dashboardOpen && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Close dashboard menu"
+                      onClick={() => setDashboardOpen(false)}
+                      className="fixed inset-0 z-20 cursor-default bg-black/40"
+                    />
+                    <nav
+                      id="dashboard-module-menu"
+                      aria-label="Dashboard modules"
+                      className="absolute left-0 top-full z-30 mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#090d1f] p-3 shadow-2xl"
+                    >
+                      <h2 className="px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                        Choose a module
+                      </h2>
+                      <div className="space-y-1">
+                        {navItems.map((item) => {
+                          const active = activeTab === item.id;
+                          return (
+                            <a
+                              key={item.id}
+                              href={item.path}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                navigateToTab(item.id, item.path);
+                                setDashboardOpen(false);
+                              }}
+                              aria-current={active ? 'page' : undefined}
+                              className={`flex min-h-10 items-center rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
+                                active
+                                  ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                                  : 'text-slate-300 hover:bg-[#151a31] hover:text-white'
+                              }`}
+                            >
+                              {item.label}
+                            </a>
+                          );
+                        })}
+                      </div>
+                    </nav>
+                  </>
+                )}
+              </div>
 
               {activeTab === 'feed' && <CampusFeed onReportUser={(member) => setReportingMember(member)} />}
               {activeTab === 'umalaya' && (
@@ -451,6 +515,10 @@ export function AuthPortal() {
               {activeTab === 'intros' && (
                 <IntroductionsHub members={directoryMembers} preselectedTargetId={selectedIntroTarget} />
               )}
+              {activeTab === 'lost-found' && <LostAndFoundHub />}
+              {activeTab === 'confessions' && <ConfessionHub />}
+              {activeTab === 'hiring' && <HiringHub />}
+              {activeTab === 'trending-movies' && <TrendingMoviesHub />}
               {activeTab === 'profile' && (
                 <ProfileSetup
                   onSaved={() => {
@@ -466,6 +534,23 @@ export function AuthPortal() {
                   onBackToFeed={() => navigateToTab('feed', '/feed')}
                 />
               )}
+              <div className="flex justify-end border-t border-slate-800 pt-4">
+                <a
+                  href="/profile"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToTab('profile', '/profile');
+                  }}
+                  aria-current={activeTab === 'profile' ? 'page' : undefined}
+                  className={`inline-flex items-center rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+                    activeTab === 'profile'
+                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                      : 'border border-slate-800 bg-[#0c1126] text-slate-300 hover:border-purple-500/50 hover:text-white'
+                  }`}
+                >
+                  Profile
+                </a>
+              </div>
             </div>
           ) : activeTab === 'admin' ? (
             <AdminDashboard
