@@ -45,6 +45,7 @@ export default function CampusFeed({ onReportUser }) {
   const [engagementError, setEngagementError] = useState('');
   const [pendingLikes, setPendingLikes] = useState({});
   const [pendingReposts, setPendingReposts] = useState({});
+  const [pendingDeletes, setPendingDeletes] = useState({});
 
   const [content, setContent] = useState('');
   const [category, setCategory] = useState('campus');
@@ -78,7 +79,7 @@ export default function CampusFeed({ onReportUser }) {
       supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
         .from('profiles')
-        .select('id, full_name, username, user_code, course, is_kyu_verified'),
+        .select('id, full_name, username, user_code, course, avatar_url, is_kyu_verified'),
       supabase.from('post_reactions').select('*'),
       supabase.from('post_comments').select('*').order('created_at', { ascending: true }),
     ]);
@@ -316,9 +317,45 @@ export default function CampusFeed({ onReportUser }) {
   }
 
   async function handleDeletePost(postId) {
-    if (!supabase || !user) return;
-    const { error } = await supabase.from('posts').delete().eq('id', postId);
-    if (!error) await loadFeed();
+    if (!supabase || !user || pendingDeletes[postId]) return;
+    const post = posts.find((item) => item.id === postId);
+    if (!post) {
+      setActionError('This post is no longer available.');
+      return;
+    }
+    if (post.author_id !== user.id && !isAdmin) {
+      setActionError('You can delete only your own posts.');
+      return;
+    }
+    if (!window.confirm('Delete this post? This cannot be undone.')) return;
+
+    setPendingDeletes((prev) => ({ ...prev, [postId]: true }));
+    setActionError('');
+    try {
+      const { data, error } = await supabase
+        .from('posts')
+        .delete()
+        .eq('id', postId)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        throw new Error('The delete was not permitted. Check the post delete policy in Supabase.');
+      }
+
+      setPosts((prev) => prev.filter((item) => item.id !== postId));
+      setReactions((prev) => prev.filter((item) => item.post_id !== postId));
+      setComments((prev) => prev.filter((item) => item.post_id !== postId));
+      setPostEngagement((prev) => {
+        const next = { ...prev };
+        delete next[postId];
+        return next;
+      });
+    } catch (error) {
+      setActionError(`Could not delete the post: ${error?.message || 'Please try again.'}`);
+    } finally {
+      setPendingDeletes((prev) => ({ ...prev, [postId]: false }));
+    }
   }
 
   async function handleSharePost(post) {
@@ -643,27 +680,42 @@ export default function CampusFeed({ onReportUser }) {
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold text-white">
-                        {author?.full_name || 'KyU Student'}
-                      </span>
-                      {author?.is_kyu_verified && (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-700 bg-[#0d1126]">
+                      {author?.avatar_url ? (
+                        <img
+                          src={author.avatar_url}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-xs font-semibold text-purple-200">
+                          {(author?.full_name || 'K').slice(0, 1).toUpperCase()}
+                        </span>
                       )}
-                      <span className="text-[11px] font-mono text-slate-400">
-                        @{author?.username || 'member'}
-                      </span>
                     </div>
-                    <p className="text-[11px] text-purple-300">
-                      {author?.course || 'KyU Student'} •{' '}
-                      {new Date(post.created_at).toLocaleString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-semibold text-white">
+                          {author?.full_name || 'KyU Student'}
+                        </span>
+                        {author?.is_kyu_verified && (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                        )}
+                        <span className="text-[11px] font-mono text-slate-400">
+                          @{author?.username || 'member'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-purple-300">
+                        {author?.course || 'KyU Student'} •{' '}
+                        {new Date(post.created_at).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -674,10 +726,12 @@ export default function CampusFeed({ onReportUser }) {
                       <button
                         type="button"
                         onClick={() => handleDeletePost(post.id)}
-                        className="p-1 text-slate-400 hover:text-rose-400 transition cursor-pointer"
-                        title="Delete post"
+                        disabled={Boolean(pendingDeletes[post.id])}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-400 transition hover:border-rose-500/60 hover:text-rose-300 disabled:opacity-50 cursor-pointer"
+                        title="Delete your post"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
+                        <span>{pendingDeletes[post.id] ? 'Deleting' : 'Delete'}</span>
                       </button>
                     )}
                   </div>
