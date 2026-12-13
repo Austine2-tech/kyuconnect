@@ -6,6 +6,7 @@ import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { detectContactSharing } from '../src/lib/contactSafety.js';
+import { createPaylorPaymentsService, PaymentError } from './paylorPayments.js';
 import {
   inspectImage,
   InvalidImageError,
@@ -52,7 +53,12 @@ app.use(
     },
   })
 );
-app.use(express.json({ limit: '7.5mb' }));
+app.use(express.json({
+  limit: '7.5mb',
+  verify(req, _res, buffer) {
+    req.rawBody = Buffer.from(buffer);
+  },
+}));
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -69,6 +75,13 @@ const supabaseAdmin =
         global: { WebSocket: globalThis.WebSocket },
       })
     : null;
+
+const paylorPayments = createPaylorPaymentsService({
+  supabaseAdmin,
+  apiKey: process.env.PAYLOR_API_KEY,
+  webhookSecret: process.env.PAYLOR_WEBHOOK_SECRET,
+  callbackUrl: process.env.PAYLOR_CALLBACK_URL,
+});
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
@@ -213,6 +226,11 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     supabaseConfigured: Boolean(supabaseAdmin),
+    paylorConfigured: Boolean(
+      process.env.PAYLOR_API_KEY &&
+      process.env.PAYLOR_WEBHOOK_SECRET &&
+      process.env.PAYLOR_CALLBACK_URL
+    ),
     imageOcrReady: isImageOcrReady(),
     smtpConfigured: Boolean(
       process.env.SMTP_USER &&
@@ -220,6 +238,52 @@ app.get('/api/health', (_req, res) => {
         process.env.SMTP_PASS
     ),
   });
+});
+
+app.post('/api/payments/start', async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: 'Sign in again before paying.' });
+    const payment = await paylorPayments.startPayment(user.id, req.body);
+    return res.status(201).json(payment);
+  } catch (error) {
+    if (error instanceof PaymentError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    console.error('Paylor payment could not be started:', error?.code || error?.message || 'Unknown error');
+    return res.status(503).json({ error: 'The payment request could not be started. Please try again.' });
+  }
+});
+
+app.get('/api/payments/status', async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: 'Sign in again to check this payment.' });
+    const payment = await paylorPayments.getStatus(user.id, req.query.reference);
+    return res.json(payment);
+  } catch (error) {
+    if (error instanceof PaymentError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    console.error('Paylor payment status could not be loaded:', error?.code || 'service error');
+    return res.status(503).json({ error: 'Payment status is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/payments/paylor-callback', async (req, res) => {
+  try {
+    const result = await paylorPayments.handleCallback(
+      req.rawBody,
+      req.get('x-webhook-signature')
+    );
+    return res.json(result);
+  } catch (error) {
+    if (error instanceof PaymentError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    console.error('Paylor callback could not be processed:', error?.code || error?.message || 'Unknown error');
+    return res.status(503).json({ error: 'The payment notification could not be processed.' });
+  }
 });
 
 app.post('/api/umalaya/upload-image', async (req, res) => {
