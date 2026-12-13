@@ -12,6 +12,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
+import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
 
 const CATEGORIES = ['Event', 'Birthday', 'Hike', 'Pool Party', 'Football Match'];
 
@@ -39,6 +40,9 @@ export default function CampusEventsHub() {
   const [entryFeeKes, setEntryFeeKes] = useState('0');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [paymentPhone, setPaymentPhone] = useState('');
+  const [payingEventId, setPayingEventId] = useState('');
+  const [watchingReference, setWatchingReference] = useState('');
 
   const isAdmin = profile?.role === 'admin';
 
@@ -79,6 +83,50 @@ export default function CampusEventsHub() {
   useEffect(() => {
     loadEventsAndRsvps();
   }, [loadEventsAndRsvps]);
+
+  useEffect(() => {
+    if (!watchingReference) return undefined;
+    let active = true;
+    let timer;
+    let attempts = 0;
+
+    async function checkStatus() {
+      try {
+        const payment = await getPaylorPaymentStatus(watchingReference);
+        if (!active) return;
+        if (payment.status === 'completed') {
+          setWatchingReference('');
+          setFeedback({ type: 'success', text: 'Entry payment confirmed. Your RSVP is now recorded.' });
+          await loadEventsAndRsvps();
+          return;
+        }
+        if (payment.status === 'failed') {
+          setWatchingReference('');
+          setFeedback({ type: 'error', text: 'The entry payment was not completed. You can try the prompt again.' });
+          return;
+        }
+      } catch {
+        if (!active) return;
+      }
+
+      attempts += 1;
+      if (attempts >= 18) {
+        setWatchingReference('');
+        setFeedback({
+          type: 'error',
+          text: 'Payment confirmation is delayed. Do not pay again; use the event below to check or retry.',
+        });
+        return;
+      }
+      timer = setTimeout(checkStatus, 5000);
+    }
+
+    checkStatus();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [watchingReference, loadEventsAndRsvps]);
 
   const rsvpMap = useMemo(() => {
     const map = {};
@@ -148,29 +196,62 @@ export default function CampusEventsHub() {
     }
   }
 
-  async function handleToggleRsvp(eventId) {
+  async function handleToggleRsvp(event) {
     if (!supabase || !user) return;
-    const current = rsvpMap[eventId];
+    const current = rsvpMap[event.id];
 
     if (current?.going) {
       const { error } = await supabase
         .from('campus_event_rsvps')
         .delete()
-        .eq('event_id', eventId)
+        .eq('event_id', event.id)
         .eq('user_id', user.id);
       if (!error) {
         setRsvps((prev) =>
-          prev.filter((r) => !(r.event_id === eventId && r.user_id === user.id))
+          prev.filter((r) => !(r.event_id === event.id && r.user_id === user.id))
         );
+        if (event.entry_fee_kes > 0) {
+          setFeedback({ type: 'success', text: 'RSVP cancelled. M-Pesa entry payments are not refunded by cancelling an RSVP.' });
+        }
       }
     } else {
+      if (event.entry_fee_kes > 0) {
+        if (!paymentPhone.trim()) {
+          setFeedback({ type: 'error', text: 'Enter the M-Pesa number that should receive the event-entry prompt.' });
+          return;
+        }
+        setPayingEventId(event.id);
+        setFeedback(null);
+        try {
+          const payment = await startPaylorPayment({
+            purpose: 'event_entry',
+            entityId: event.id,
+            phone: paymentPhone,
+          });
+          if (payment.status === 'completed') {
+            setFeedback({ type: 'success', text: 'Entry payment confirmed. Your RSVP is now recorded.' });
+            await loadEventsAndRsvps();
+          } else {
+            setWatchingReference(payment.reference);
+            setFeedback({ type: 'success', text: 'Payment request is pending. Approve the prompt if it appears; your RSVP is recorded after confirmation.' });
+          }
+        } catch (error) {
+          setFeedback({ type: 'error', text: error.message || 'Could not start the event-entry prompt.' });
+        } finally {
+          setPayingEventId('');
+        }
+        return;
+      }
+
       const { data, error } = await supabase
         .from('campus_event_rsvps')
-        .insert({ event_id: eventId, user_id: user.id })
+        .insert({ event_id: event.id, user_id: user.id })
         .select('id, event_id, user_id')
         .single();
       if (!error && data) {
         setRsvps((prev) => [...prev, data]);
+      } else if (error) {
+        setFeedback({ type: 'error', text: error.message || 'Could not RSVP for this event.' });
       }
     }
   }
@@ -181,6 +262,8 @@ export default function CampusEventsHub() {
     if (!error) {
       setEvents((prev) => prev.filter((ev) => ev.id !== eventId));
       setRsvps((prev) => prev.filter((r) => r.event_id !== eventId));
+    } else {
+      setFeedback({ type: 'error', text: error.message || 'Could not delete this event.' });
     }
   }
 
@@ -401,10 +484,35 @@ export default function CampusEventsHub() {
                           <Trash2 className="h-3 w-3" /> Delete
                         </button>
                       )}
-
+                    </div>
+                  </div>
+                  {ev.entry_fee_kes > 0 && !stats.going && (
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="tel"
+                        autoComplete="tel"
+                        value={paymentPhone}
+                        onChange={(event) => setPaymentPhone(event.target.value)}
+                        placeholder="M-Pesa number, e.g. 0712345678"
+                        aria-label="M-Pesa number for event-entry prompt"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500"
+                      />
                       <button
                         type="button"
-                        onClick={() => handleToggleRsvp(ev.id)}
+                        disabled={Boolean(payingEventId) || Boolean(watchingReference)}
+                        onClick={() => handleToggleRsvp(ev)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-pink-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        <Ticket className="h-3.5 w-3.5" />
+                        {payingEventId === ev.id ? 'Sending prompt...' : `Pay KES ${ev.entry_fee_kes} & RSVP`}
+                      </button>
+                    </div>
+                  )}
+                  {ev.entry_fee_kes === 0 || stats.going ? (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRsvp(ev)}
                         className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                           stats.going
                             ? 'bg-emerald-600 text-white'
@@ -412,10 +520,10 @@ export default function CampusEventsHub() {
                         }`}
                       >
                         <Users className="h-3.5 w-3.5" />
-                        {stats.going ? 'Going' : 'RSVP'} ({stats.count})
+                        {stats.going ? 'Cancel RSVP' : 'RSVP'} ({stats.count})
                       </button>
                     </div>
-                  </div>
+                  ) : null}
                 </div>
               </div>
             );

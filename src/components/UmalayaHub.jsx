@@ -15,7 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import DirectMessagesHub from './DirectMessagesHub';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
-export default function UmalayaHub({ onReportUser }) {
+export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
@@ -24,6 +24,7 @@ export default function UmalayaHub({ onReportUser }) {
   const [profilesMap, setProfilesMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [chatPartnerCode, setChatPartnerCode] = useState('');
+  const [chatPartnerId, setChatPartnerId] = useState('');
 
   // Apply to Umalaya form state
   const [gender, setGender] = useState('');
@@ -137,8 +138,9 @@ export default function UmalayaHub({ onReportUser }) {
     if (!error) await loadUmalaya();
   }
 
-  function openChatWithPartner(partnerCode) {
+  function openChatWithPartner(partnerCode, partnerId) {
     setChatPartnerCode(partnerCode);
+    setChatPartnerId(partnerId);
     setFeedback(null);
     setSubTab('chat');
   }
@@ -296,7 +298,7 @@ export default function UmalayaHub({ onReportUser }) {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => openChatWithPartner(member?.user_code)}
+                          onClick={() => openChatWithPartner(member?.user_code, item.user_id)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[#0d1126] border border-purple-500/40 hover:border-pink-400 px-3 py-1.5 text-xs font-semibold text-purple-200 transition cursor-pointer"
                         >
                           <MessageCircle className="h-3.5 w-3.5 text-pink-400" /> Message
@@ -314,11 +316,26 @@ export default function UmalayaHub({ onReportUser }) {
       {/* 2. ANONYMOUS PARTNER CHAT */}
       {subTab === 'chat' && (
         chatPartnerCode ? (
-          <DirectMessagesHub
-            initialPartnerCode={chatPartnerCode}
-            context="umalaya"
-            hideIdentity
-          />
+          <>
+            <DirectMessagesHub
+              initialPartnerCode={chatPartnerCode}
+              context="umalaya"
+              hideIdentity
+            />
+            <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
+              <p className="text-xs text-amber-100">
+                Have both agreed to meet? Request an admin-assisted contact exchange for KES 300.
+                Admins verify payment and agreement; contact details are not shared in chat.
+              </p>
+              <button
+                type="button"
+                onClick={() => onRequestContactExchange?.(chatPartnerId)}
+                className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
+              >
+                Request Contact Exchange
+              </button>
+            </div>
+          </>
         ) : (
           <p className="rounded-xl border border-slate-800 bg-[#070a18] p-5 text-center text-xs text-slate-400">
             Choose Message on an anonymous listing to start a private chat.

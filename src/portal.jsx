@@ -86,6 +86,7 @@ export function AuthPortal() {
       : ''
   );
   const [reportingMember, setReportingMember] = useState(null);
+  const [introTargetId, setIntroTargetId] = useState('');
   const [dirVersion, setDirVersion] = useState(0);
 
   const [fullName, setFullName] = useState('');
@@ -121,6 +122,11 @@ export function AuthPortal() {
     if (path && typeof window !== 'undefined' && window.location.pathname !== path) {
       window.history.pushState({}, '', path);
     }
+  }
+
+  function requestUmalayaContactExchange(targetId) {
+    setIntroTargetId(targetId);
+    navigateToTab('intros', '/intros');
   }
 
   useEffect(() => {
@@ -532,7 +538,10 @@ export function AuthPortal() {
                 />
               )}
               {activeTab === 'umalaya' && (
-                <UmalayaHub onReportUser={setReportingMember} />
+                <UmalayaHub
+                  onReportUser={setReportingMember}
+                  onRequestContactExchange={requestUmalayaContactExchange}
+                />
               )}
               {activeTab === 'directory' && (
                 <div className="space-y-2 rounded-xl border border-slate-800 bg-[#070a18] p-4 text-xs text-slate-300">
@@ -594,7 +603,10 @@ export function AuthPortal() {
               {activeTab === 'support' && <SupportHub />}
               {activeTab === 'events' && <CampusEventsHub />}
               {activeTab === 'intros' && (
-                <IntroductionsHub members={directoryMembers} />
+                <IntroductionsHub
+                  members={directoryMembers}
+                  initialTargetId={introTargetId}
+                />
               )}
               {activeTab === 'lost-found' && <LostAndFoundHub />}
               {activeTab === 'confessions' && <ConfessionHub />}

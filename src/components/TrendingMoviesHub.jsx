@@ -4,7 +4,10 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
 
-const API_URL = (import.meta.env.VITE_OTP_API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
+const API_URL = import.meta.env.DEV
+  ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
+  : '';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function MoviePoster({ movieId, title }) {
