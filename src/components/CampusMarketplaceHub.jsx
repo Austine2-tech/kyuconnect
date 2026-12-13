@@ -12,8 +12,9 @@ import {
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
+import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
 
-const ESCROW_RATE = 0.2;
+const ESCROW_RATE = 0.1;
 
 function formatMoney(val) {
   const num = Number(val || 0);
@@ -42,6 +43,11 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
   const [sellingPrice, setSellingPrice] = useState('');
   const [caption, setCaption] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [paymentPhone, setPaymentPhone] = useState('');
+  const [payingItemId, setPayingItemId] = useState('');
+  const [payingPriceItemId, setPayingPriceItemId] = useState('');
+  const [watchingReference, setWatchingReference] = useState('');
+  const [paymentMessage, setPaymentMessage] = useState('');
 
   const numericPrice = useMemo(() => {
     const p = parseFloat(sellingPrice);
@@ -49,7 +55,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
   }, [sellingPrice]);
 
   const previewEscrowFee = useMemo(
-    () => +(numericPrice * ESCROW_RATE).toFixed(2),
+    () => Math.max(1, Math.round(numericPrice * ESCROW_RATE)),
     [numericPrice]
   );
 
@@ -84,6 +90,49 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
   useEffect(() => {
     loadMarketplace();
   }, [loadMarketplace]);
+
+  useEffect(() => {
+    if (!watchingReference) return undefined;
+    let active = true;
+    let timer;
+    let attempts = 0;
+
+    async function checkStatus() {
+      try {
+        const payment = await getPaylorPaymentStatus(watchingReference);
+        if (!active) return;
+        if (payment.status === 'completed') {
+          setWatchingReference('');
+          setPaymentMessage('Paylor confirmed the escrow fee. The listing is updated automatically.');
+          await loadMarketplace();
+          return;
+        }
+        if (payment.status === 'failed') {
+          setWatchingReference('');
+          setPaymentMessage('');
+          setErrorMsg('The payment was not completed. You can try the prompt again.');
+          await loadMarketplace();
+          return;
+        }
+      } catch {
+        if (!active) return;
+      }
+
+      attempts += 1;
+      if (attempts >= 18) {
+        setWatchingReference('');
+        setPaymentMessage('Payment confirmation is delayed. Do not pay again; use the listing below to check or retry.');
+        return;
+      }
+      timer = setTimeout(checkStatus, 5000);
+    }
+
+    checkStatus();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [watchingReference, loadMarketplace]);
 
   const interestsByItem = useMemo(() => {
     const map = {};
@@ -191,6 +240,62 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
     }
   }
 
+  async function handlePayEscrowFee(item) {
+    if (!paymentPhone.trim()) {
+      setErrorMsg('Enter the M-Pesa number that should receive the escrow-fee prompt.');
+      return;
+    }
+    setPayingItemId(item.id);
+    setErrorMsg('');
+    setPaymentMessage('');
+    try {
+      const payment = await startPaylorPayment({
+        purpose: 'marketplace_escrow',
+        entityId: item.id,
+        phone: paymentPhone,
+      });
+      if (payment.status === 'completed') {
+        setPaymentMessage('Paylor confirmed the escrow fee. The listing is updated automatically.');
+        await loadMarketplace();
+      } else {
+        setWatchingReference(payment.reference);
+        setPaymentMessage('Paylor sent the prompt. Approve it on your phone; the fee is marked paid after confirmation.');
+      }
+    } catch (error) {
+      setErrorMsg(error.message || 'Could not start the escrow-fee prompt.');
+    } finally {
+      setPayingItemId('');
+    }
+  }
+
+  async function handlePayItemPrice(item) {
+    if (!paymentPhone.trim()) {
+      setErrorMsg('Enter the M-Pesa number that should receive the selling-price prompt.');
+      return;
+    }
+    setPayingPriceItemId(item.id);
+    setErrorMsg('');
+    setPaymentMessage('');
+    try {
+      const payment = await startPaylorPayment({
+        purpose: 'marketplace_sale',
+        entityId: item.id,
+        phone: paymentPhone,
+      });
+      if (payment.status === 'completed') {
+        setPaymentMessage('Paylor confirmed the selling price. The item price is marked paid.');
+        await loadMarketplace();
+      } else {
+        setWatchingReference(payment.reference);
+        setPaymentMessage('Paylor sent the selling-price prompt. The price is marked paid after confirmation.');
+      }
+    } catch (error) {
+      setErrorMsg(error.message || 'Could not start the selling-price prompt.');
+    } finally {
+      setPayingPriceItemId('');
+    }
+  }
+
   async function handleDeleteItem(itemId) {
     setErrorMsg('');
     try {
@@ -221,7 +326,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
           <p className="text-xs text-slate-400 mt-1">
             Second-hand student items • Buyers mark interest • Admin handles exchange •{' '}
             <span className="text-amber-300 font-medium">
-              20% escrow fee paid by seller
+              10% escrow fee paid by seller
             </span>
           </p>
         </div>
@@ -239,6 +344,11 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
       {errorMsg && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200">
           {errorMsg}
+        </div>
+      )}
+      {paymentMessage && (
+        <div role="status" className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200">
+          {paymentMessage}
         </div>
       )}
 
@@ -297,7 +407,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
               Selling Price: <strong>{formatMoney(numericPrice)}</strong>
             </span>
             <span className="text-amber-300">
-              20% Escrow Fee (Seller Pays): <strong>{formatMoney(previewEscrowFee)}</strong>
+              10% Escrow Fee (Seller Pays): <strong>{formatMoney(previewEscrowFee)}</strong>
             </span>
           </div>
 
@@ -346,7 +456,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
               ? itemInterests.some((r) => r.buyer_id === user.id)
               : false;
             const escrowFee =
-              item.escrow_fee ?? +(Number(item.selling_price || 0) * ESCROW_RATE).toFixed(2);
+              item.escrow_fee ?? Math.max(1, Math.round(Number(item.selling_price || 0) * ESCROW_RATE));
             const isOwner = user && item.seller_id === user.id;
 
             return (
@@ -379,7 +489,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                       </span>
 
                       <span className="text-[11px] text-amber-300/90">
-                        Seller 20% Escrow Fee: {formatMoney(escrowFee)}
+                        Seller 10% Escrow Fee: {formatMoney(escrowFee)}
                       </span>
                     </div>
                   </div>
@@ -416,6 +526,33 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                     )}
                   </div>
 
+                  {isOwner && !item.seller_escrow_fee_paid && !['sold', 'cancelled'].includes(item.status) && (
+                    <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-2.5">
+                      <p className="text-[11px] text-amber-200">
+                        Pay the 10% seller escrow fee ({formatMoney(escrowFee)}) to submit this item to the admin exchange desk.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="tel"
+                          autoComplete="tel"
+                          value={paymentPhone}
+                          onChange={(event) => setPaymentPhone(event.target.value)}
+                          placeholder="M-Pesa number, e.g. 0712345678"
+                          aria-label="M-Pesa number for escrow payment prompt"
+                          className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#070a18] px-3 py-2 text-xs text-white placeholder-slate-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={Boolean(payingItemId) || Boolean(watchingReference)}
+                          onClick={() => handlePayEscrowFee(item)}
+                          className="rounded-lg bg-amber-600 px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-50"
+                        >
+                          {payingItemId === item.id ? 'Sending prompt...' : `Pay KES ${formatMoney(escrowFee)}`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {isAdmin && (
                     <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-2.5 space-y-2 text-xs">
                       <div className="flex items-center justify-between font-semibold text-indigo-200">
@@ -425,16 +562,33 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                         </span>
                         <span>Fee Due: {formatMoney(escrowFee)}</span>
                       </div>
+                      {isAdmin && !item.seller_payment_received && (
+                        <div className="flex flex-wrap gap-2 border-t border-indigo-500/20 pt-2">
+                          <input
+                            type="tel"
+                            autoComplete="tel"
+                            value={paymentPhone}
+                            onChange={(event) => setPaymentPhone(event.target.value)}
+                            placeholder="Seller M-Pesa number"
+                            aria-label="M-Pesa number for selling-price prompt"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#070a18] px-3 py-2 text-xs text-white placeholder-slate-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={Boolean(payingPriceItemId) || Boolean(watchingReference)}
+                            onClick={() => handlePayItemPrice(item)}
+                            className="rounded-lg bg-emerald-700 px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-50"
+                          >
+                            {payingPriceItemId === item.id ? 'Sending prompt...' : `Collect Price · KES ${formatMoney(item.selling_price)}`}
+                          </button>
+                        </div>
+                      )}
 
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() =>
-                            handleAdminUpdate(item, {
-                              seller_payment_received: !item.seller_payment_received,
-                            })
-                          }
-                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
+                          disabled
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium opacity-70 ${
                             item.seller_payment_received
                               ? 'bg-emerald-600 text-white'
                               : 'bg-slate-800 text-slate-300'
@@ -442,36 +596,27 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                         >
                           <CheckCircle2 className="h-3 w-3" />
                           {item.seller_payment_received
-                            ? 'Selling Price Paid to Admin'
-                            : 'Confirm Selling Price Paid'}
+                            ? 'Selling price paid via Paylor'
+                            : 'Selling price payment pending'}
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleAdminUpdate(item, {
-                              seller_escrow_fee_paid: !item.seller_escrow_fee_paid,
-                            })
-                          }
-                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
-                            item.seller_escrow_fee_paid
-                              ? 'bg-amber-600 text-white'
-                              : 'bg-slate-800 text-slate-300'
-                          }`}
-                        >
+                        <span className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
+                          item.seller_escrow_fee_paid
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-slate-800 text-slate-300'
+                        }`}>
                           <CheckCircle2 className="h-3 w-3" />
-                          {item.seller_escrow_fee_paid
-                            ? '20% Escrow Paid by Seller'
-                            : 'Confirm 20% Escrow Paid'}
-                        </button>
+                          {item.seller_escrow_fee_paid ? '10% escrow paid via Paylor' : '10% escrow payment pending'}
+                        </span>
 
                         {item.status !== 'sold' && (
                           <button
                             type="button"
+                            disabled={!item.seller_escrow_fee_paid || !item.seller_payment_received}
                             onClick={() =>
                               handleAdminUpdate(item, { status: 'sold' })
                             }
-                            className="rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 px-2.5 py-1 text-[11px] font-medium text-white"
+                            className="rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:cursor-not-allowed disabled:opacity-50 px-2.5 py-1 text-[11px] font-medium text-white"
                           >
                             Mark Exchange Completed (Sold)
                           </button>
