@@ -4,11 +4,9 @@ import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE } from '../lib/contactSafety';
 
 const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
-const OTP_API_URL = configuredApiUrl
-  ? configuredApiUrl.replace(/\/+$/, '')
-  : import.meta.env.DEV
-    ? 'http://localhost:4000'
-    : '';
+const OTP_API_URL = import.meta.env.DEV
+  ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
+  : '';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function PrivateChatImage({ messageId }) {
