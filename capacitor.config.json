@@ -2,6 +2,12 @@
   "appId": "com.kyuconnect.app",
   "appName": "KYU CONNECT",
   "webDir": "dist",
+  "server": {
+    "url": "https://kyuconnect.vercel.app",
+    "allowNavigation": [
+      "kyuconnect.vercel.app"
+    ]
+  },
   "android": {
     "allowMixedContent": false
   }
