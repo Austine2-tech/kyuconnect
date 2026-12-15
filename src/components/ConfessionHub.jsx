@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, MessageSquareHeart, Send } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
 
 export default function ConfessionHub() {
+  const { user } = useAuth();
   const [confessions, setConfessions] = useState([]);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -18,7 +20,7 @@ export default function ConfessionHub() {
     }
     const { data, error } = await supabase
       .from('confessions')
-      .select('id, message, created_at')
+      .select('id, message, anonymous_code, created_at')
       .order('created_at', { ascending: false });
     if (error) {
       setFeedback({ type: 'error', text: error.message || 'Could not load confessions.' });
@@ -35,7 +37,10 @@ export default function ConfessionHub() {
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (!supabase) return;
+    if (!supabase || !user) {
+      setFeedback({ type: 'error', text: 'Sign in to post a confession.' });
+      return;
+    }
     const cleanMessage = message.trim();
     if (!cleanMessage) return;
     if (detectContactSharing(cleanMessage)) {
@@ -46,8 +51,10 @@ export default function ConfessionHub() {
     setSubmitting(true);
     setFeedback(null);
     try {
-      // The confessions table deliberately has no sender or profile reference.
-      const { error } = await supabase.from('confessions').insert({ message: cleanMessage });
+      const { error } = await supabase.from('confessions').insert({
+        author_id: user.id,
+        message: cleanMessage,
+      });
       if (error) throw error;
       setMessage('');
       setFeedback({ type: 'success', text: 'Your confession was shared anonymously.' });
@@ -67,9 +74,8 @@ export default function ConfessionHub() {
           <h1 className="text-lg font-bold">Confessions</h1>
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          Every post is displayed as <strong className="text-pink-200">Anonymous</strong>. Sender
-          identity is not stored with confession records. Please avoid details that could identify
-          you or someone else.
+          Confessions are shown with a unique anonymous code, never your member ID or profile.
+          Please avoid details that could identify you or someone else.
         </p>
       </header>
 
@@ -128,7 +134,7 @@ export default function ConfessionHub() {
             <article key={confession.id} className="space-y-2 rounded-xl border border-slate-800 bg-[#070a18] p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="rounded-full border border-pink-500/30 bg-pink-950/40 px-2.5 py-1 text-[10px] font-semibold text-pink-200">
-                  Anonymous
+                  {confession.anonymous_code || 'Anonymous'}
                 </span>
                 <time className="text-[10px] text-slate-500" dateTime={confession.created_at}>
                   {new Date(confession.created_at).toLocaleString()}

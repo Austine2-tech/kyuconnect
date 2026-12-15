@@ -28,6 +28,7 @@ import HiringHub from './components/HiringHub';
 import TrendingMoviesHub from './components/TrendingMoviesHub';
 import PublicProfileView from './components/PublicProfileView';
 import DirectMessagesHub from './components/DirectMessagesHub';
+import NotificationCenter from './components/NotificationCenter';
 
 const PATH_TO_TAB = {
   '/': 'feed',
@@ -45,6 +46,7 @@ const PATH_TO_TAB = {
   '/confessions': 'confessions',
   '/hiring': 'hiring',
   '/trending-movies': 'trending-movies',
+  '/notifications': 'notifications',
 };
 
 function getTabFromPath(pathname = '/') {
@@ -349,6 +351,7 @@ export function AuthPortal() {
     { id: 'confessions', label: 'Confessions', path: '/confessions' },
     { id: 'hiring', label: 'Hiring', path: '/hiring' },
     { id: 'trending-movies', label: 'Trending Movies', path: '/trending-movies' },
+    { id: 'notifications', label: 'Notifications', path: '/notifications' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin', path: '/admin' }] : []),
   ];
 
@@ -612,6 +615,7 @@ export function AuthPortal() {
               {activeTab === 'confessions' && <ConfessionHub />}
               {activeTab === 'hiring' && <HiringHub />}
               {activeTab === 'trending-movies' && <TrendingMoviesHub />}
+              {activeTab === 'notifications' && <NotificationCenter />}
               {activeTab === 'profile' && (
                 <ProfileSetup
                   key={profile?.id || 'profile-loading'}

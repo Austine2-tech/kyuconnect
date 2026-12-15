@@ -5,8 +5,9 @@ A campus community, social discovery, and admin-assisted introduction platform f
 ## Key Features
 
 - **Email OTP Authentication:** Members can sign up with a valid email address and verify it using a six-digit code sent through Nodemailer and SMTP. Accounts support `student` and `admin` roles.
-- **Campus Modules:** Lost & Found with admin-coordinated collection, anonymous confessions, an admin-reviewed hiring board, and trending movie uploads.
-- **Student Profiles & Searchable Directory:** School/faculty, course, year of study, interests, bio, searchable campus members, and private owner-only profile photo storage.
+- **Campus Modules:** Lost & Found with admin-coordinated collection and item photos, anonymous confessions, an admin-reviewed hiring board, and trending movie uploads.
+- **Student Profiles & Searchable Directory:** School/faculty, course, year of study, interests, bio, searchable campus members, member-visible profile photos, and follow controls.
+- **Campus Announcements:** Administrators can publish updates for all members in the notification center.
 - **Admin-Assisted Introductions:** Paylor STK Push checkout for the KES 300 introduction fee, followed by admin-assisted coordination and contact reveal after approval.
 - **Marketplace Escrow:** A seller-paid 10% fee, marked paid only after a verified Paylor payment confirmation.
 - **Paid Campus Events:** Paid RSVPs are recorded only after a verified Paylor payment confirmation.
@@ -32,7 +33,9 @@ Keep server credentials out of frontend `VITE_` variables and source control. Fo
 
 Apply `supabase/payments.sql` after `supabase/schema.sql`, `supabase/privacy_social_messaging.sql`, `src/phase5_events.sql`, and `phase6_marketplace.sql`. This migration configures the KES 300 introduction fee and 10% Marketplace fee, and restricts paid RSVP and fee confirmation to verified Paylor callbacks.
 
-After applying `supabase/schema.sql`, `supabase/privacy_social_messaging.sql`, and `supabase/campus_modules.sql`, run `supabase/profile_photos_and_module_repairs.sql` in the Supabase SQL Editor. It repairs older confession column names, restores authenticated hiring-job grants, and configures private, owner-only profile photo storage. Re-run it after changing the campus module SQL schema.
+After applying `supabase/schema.sql`, `supabase/privacy_social_messaging.sql`, and `supabase/campus_modules.sql`, run `supabase/profile_photos_and_module_repairs.sql` in the Supabase SQL Editor. It repairs older confession column names, restores authenticated hiring-job grants, and configures private profile photo storage.
+
+Then run `supabase/member_features_repair.sql` after `supabase/payments.sql`. It enables member-visible profile photos and Marketplace/Lost & Found image storage, repairs confession author attribution while exposing only a separate anonymous code, restores least-privilege Marketplace and Hiring access, and creates the admin-only campus announcement center.
 
 ## Vercel Deployment
 
@@ -49,3 +52,9 @@ Set `PAYLOR_CALLBACK_URL` to `https://<your-domain>/api/payments/paylor-callback
 ## Netlify Deployment
 
 Netlify Functions expose payment and OTP endpoints under `/api/`. Leave `VITE_OTP_API_URL` unset so the frontend uses same-origin routes. Configure the frontend and server environment variables in Netlify's project settings.
+
+## Android APK
+
+The Android app is packaged with Capacitor. Pushes to `main` build an installable debug-signed APK and publish it as a GitHub Release; the workflow artifact is also retained for 90 days. Download the APK from the repository's Releases page and allow installation from the browser or file manager when Android prompts. This sideloadable APK is not Play Store-signed.
+
+The Android build uses the production API at `https://kyuconnect.vercel.app`. Ensure the GitHub repository has Actions secrets named `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; the APK build fails clearly if either is missing. The Express API permits Capacitor's local HTTPS origin for mobile API requests.
