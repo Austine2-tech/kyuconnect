@@ -5,10 +5,32 @@ import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
 
 const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
-const API_URL = import.meta.env.DEV
-  ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
-  : '';
+const API_URL = configuredApiUrl
+  ? configuredApiUrl.replace(/\/+$/, '')
+  : import.meta.env.DEV
+    ? 'http://localhost:4000'
+    : '';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const API_UNAVAILABLE_MESSAGE =
+  'Trending Movies could not reach its API. Check that the server is running and that production /api routing is configured.';
+
+async function fetchMovieApi(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    if (error instanceof TypeError) throw new Error(API_UNAVAILABLE_MESSAGE, { cause: error });
+    throw error;
+  }
+}
+
+async function readApiPayload(response, fallbackMessage) {
+  try {
+    return await response.json();
+  } catch {
+    if (!response.ok) throw new Error(fallbackMessage);
+    throw new Error('Trending Movies returned an unreadable response.');
+  }
+}
 
 function MoviePoster({ movieId, title }) {
   const [source, setSource] = useState('');
@@ -25,12 +47,12 @@ function MoviePoster({ movieId, title }) {
       const token = data.session?.access_token;
       if (!token) throw new Error('Sign in again to view this poster.');
 
-      const response = await fetch(
+      const response = await fetchMovieApi(
         `${API_URL}/api/trending-movies/images/${encodeURIComponent(movieId)}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!response.ok) {
-        const result = await response.json();
+        const result = await readApiPayload(response, 'The poster could not be loaded.');
         throw new Error(result.error || 'The poster could not be loaded.');
       }
 
@@ -157,7 +179,7 @@ export default function TrendingMoviesHub() {
         };
         reader.readAsDataURL(imageFile);
       });
-      const response = await fetch(`${API_URL}/api/trending-movies/upload-image`, {
+      const response = await fetchMovieApi(`${API_URL}/api/trending-movies/upload-image`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -169,7 +191,7 @@ export default function TrendingMoviesHub() {
           imageBase64,
         }),
       });
-      const result = await response.json();
+      const result = await readApiPayload(response, 'The poster could not be uploaded.');
       if (!response.ok) throw new Error(result.error || 'The poster could not be uploaded.');
 
       setTitle('');

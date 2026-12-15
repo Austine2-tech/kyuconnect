@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
     "@supabase/supabase-js": "^2.109.0",
     "lucide-react": "^1.87.0",
     "nodemailer": "^6.9.16",

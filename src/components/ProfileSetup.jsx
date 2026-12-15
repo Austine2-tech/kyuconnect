@@ -271,7 +271,7 @@ export default function ProfileSetup({ onSaved }) {
         <div className="space-y-1.5">
           <p className="text-sm font-semibold text-white">Profile Picture</p>
           <p className="text-xs text-slate-400">
-            Private to your account. JPEG, PNG, WebP, or GIF; maximum 5 MB.
+            Visible to signed-in KYU CONNECT members. JPEG, PNG, WebP, or GIF; maximum 5 MB.
           </p>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs font-medium text-purple-200 transition hover:border-purple-500/60">
             <ImagePlus className="h-4 w-4" />

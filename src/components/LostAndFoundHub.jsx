@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, MapPin, PackageCheck, Plus, Search, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ImagePlus, MapPin, PackageCheck, Plus, Search, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
@@ -39,9 +39,36 @@ export default function LostAndFoundHub() {
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
   const [details, setDetails] = useState('');
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [busyItem, setBusyItem] = useState('');
   const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
+
+  function chooseImage(event) {
+    const file = event.target.files?.[0] || null;
+    event.target.value = '';
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+    if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setImageFile(null);
+      setImagePreview('');
+      setFeedback({ type: 'error', text: 'Choose a JPEG, PNG, or WebP item photo.' });
+      return;
+    }
+    if (file && file.size > 5 * 1024 * 1024) {
+      setImageFile(null);
+      setImagePreview('');
+      setFeedback({ type: 'error', text: 'Item photos must be 5 MB or smaller.' });
+      return;
+    }
+    setImageFile(file);
+    setImagePreview(file ? URL.createObjectURL(file) : '');
+    setFeedback(null);
+  }
 
   const loadItems = useCallback(async () => {
     if (!supabase) {
@@ -52,7 +79,7 @@ export default function LostAndFoundHub() {
     setLoading(true);
     const { data, error } = await supabase
       .from('lost_found_items')
-      .select('id, sector, title, location, details, collection_status, created_at')
+      .select('id, sector, title, location, details, image_url, collection_status, created_at')
       .eq('sector', sector)
       .order('created_at', { ascending: false });
     if (error) {
@@ -85,23 +112,60 @@ export default function LostAndFoundHub() {
 
     setSubmitting(true);
     setFeedback(null);
+    let uploadedImagePath = '';
     try {
+      let imageUrl = null;
+      if (imageFile) {
+        const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[imageFile.type];
+        const uniqueId = globalThis.crypto?.randomUUID?.();
+        if (!uniqueId) throw new Error('This browser cannot securely prepare an item photo upload.');
+        uploadedImagePath = `${user.id}/${uniqueId}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from('lost-found-images')
+          .upload(uploadedImagePath, imageFile, {
+            contentType: imageFile.type,
+            cacheControl: '3600',
+            upsert: false,
+          });
+        if (uploadError) {
+          if (/row-level security/i.test(uploadError.message || '')) {
+            throw new Error('Lost & Found photo storage is not configured. Run supabase/member_features_repair.sql in Supabase.');
+          }
+          throw uploadError;
+        }
+        imageUrl = supabase.storage.from('lost-found-images').getPublicUrl(uploadedImagePath).data.publicUrl;
+      }
+
       const { error } = await supabase.from('lost_found_items').insert({
         created_by: user.id,
         sector,
         title: cleanTitle,
         location: cleanLocation,
         details: cleanDetails,
+        image_url: imageUrl,
       });
       if (error) throw error;
 
+      uploadedImagePath = '';
       setTitle('');
       setLocation('');
       setDetails('');
+      setImageFile(null);
+      setImagePreview('');
       setShowForm(false);
       setFeedback({ type: 'success', text: `${sector === 'lost' ? 'Lost' : 'Found'} notice posted.` });
       await loadItems();
     } catch (error) {
+      if (uploadedImagePath) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from('lost-found-images')
+            .remove([uploadedImagePath]);
+          if (cleanupError) console.error('Unable to remove the unlisted Lost & Found photo:', cleanupError);
+        } catch (cleanupError) {
+          console.error('Unable to remove the unlisted Lost & Found photo:', cleanupError);
+        }
+      }
       setFeedback({ type: 'error', text: error.message || 'Could not post this notice.' });
     } finally {
       setSubmitting(false);
@@ -208,6 +272,22 @@ export default function LostAndFoundHub() {
               className="mt-1 w-full resize-y rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white"
             />
           </label>
+          <label className="block cursor-pointer rounded-lg border border-dashed border-slate-700 bg-[#0d1126] p-3 text-xs text-slate-300 hover:border-amber-500/50">
+            <span className="inline-flex items-center gap-2">
+              <ImagePlus className="h-4 w-4 text-amber-300" />
+              {imageFile ? imageFile.name : 'Add an item photo (JPEG, PNG, or WebP, max 5 MB)'}
+            </span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              disabled={submitting}
+              onChange={chooseImage}
+            />
+          </label>
+          {imagePreview && (
+            <img src={imagePreview} alt="Lost and found item preview" className="max-h-56 rounded-lg object-contain" />
+          )}
           <div className="flex gap-2">
             <button
               type="submit"
@@ -237,6 +317,14 @@ export default function LostAndFoundHub() {
         <div className="grid gap-3 md:grid-cols-2">
           {items.map((item) => (
             <article key={item.id} className="space-y-3 rounded-xl border border-slate-800 bg-[#070a18] p-4">
+              {item.image_url && (
+                <img
+                  src={item.image_url}
+                  alt={item.title}
+                  className="max-h-64 w-full rounded-lg bg-[#0d1126] object-contain"
+                  loading="lazy"
+                />
+              )}
               <div className="flex items-start justify-between gap-3">
                 <h2 className="font-semibold text-white">{item.title}</h2>
                 <span className="rounded-full border border-amber-500/30 bg-amber-950/40 px-2.5 py-1 text-[10px] capitalize text-amber-200">

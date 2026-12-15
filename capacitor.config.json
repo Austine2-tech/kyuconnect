@@ -1,0 +1,8 @@
+{
+  "appId": "com.kyuconnect.app",
+  "appName": "KYU CONNECT",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}
