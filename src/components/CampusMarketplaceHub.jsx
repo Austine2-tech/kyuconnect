@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   Trash2,
   CheckCircle2,
+  ImagePlus,
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -42,6 +43,8 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
   const [itemName, setItemName] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [caption, setCaption] = useState('');
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [paymentPhone, setPaymentPhone] = useState('');
   const [payingItemId, setPayingItemId] = useState('');
@@ -67,11 +70,11 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
         await Promise.all([
           supabase
             .from('marketplace_items')
-            .select('*')
+            .select('id, seller_id, item_name, caption, image_url, selling_price, escrow_fee, seller_escrow_fee_paid, seller_payment_received, status, created_at')
             .order('created_at', { ascending: false }),
           supabase
             .from('marketplace_interests')
-            .select('*')
+            .select('id, item_id, buyer_id, created_at')
             .order('created_at', { ascending: false }),
         ]);
 
@@ -88,8 +91,33 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
   }, []);
 
   useEffect(() => {
-    loadMarketplace();
+    Promise.resolve().then(loadMarketplace);
   }, [loadMarketplace]);
+
+  useEffect(() => () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
+
+  function chooseImage(event) {
+    const file = event.target.files?.[0] || null;
+    event.target.value = '';
+    if (imagePreview) URL.revokeObjectURL(imagePreview);
+    if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setImageFile(null);
+      setImagePreview('');
+      setErrorMsg('Choose a JPEG, PNG, or WebP item photo.');
+      return;
+    }
+    if (file && file.size > 5 * 1024 * 1024) {
+      setImageFile(null);
+      setImagePreview('');
+      setErrorMsg('Item photos must be 5 MB or smaller.');
+      return;
+    }
+    setImageFile(file);
+    setImagePreview(file ? URL.createObjectURL(file) : '');
+    setErrorMsg('');
+  }
 
   useEffect(() => {
     if (!watchingReference) return undefined;
@@ -156,6 +184,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
 
     setSubmitting(true);
     setErrorMsg('');
+    let uploadedImagePath = '';
     try {
       const validation = await validateUserText(
         supabase,
@@ -167,22 +196,57 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
         return;
       }
 
+      let imageUrl = null;
+      if (imageFile) {
+        const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[imageFile.type];
+        const uniqueId = globalThis.crypto?.randomUUID?.();
+        if (!uniqueId) throw new Error('This browser cannot securely prepare an item photo upload.');
+        uploadedImagePath = `${user.id}/${uniqueId}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from('marketplace-images')
+          .upload(uploadedImagePath, imageFile, {
+            contentType: imageFile.type,
+            cacheControl: '3600',
+            upsert: false,
+          });
+        if (uploadError) {
+          if (/row-level security/i.test(uploadError.message || '')) {
+            throw new Error('Marketplace photo storage is not configured. Run supabase/member_features_repair.sql in Supabase.');
+          }
+          throw uploadError;
+        }
+        imageUrl = supabase.storage.from('marketplace-images').getPublicUrl(uploadedImagePath).data.publicUrl;
+      }
+
       const { error } = await supabase.from('marketplace_items').insert({
         seller_id: user.id,
         item_name: itemName.trim(),
         selling_price: numericPrice,
-        image_url: null,
+        image_url: imageUrl,
         caption: caption.trim(),
         status: 'available',
       });
       if (error) throw error;
 
+      uploadedImagePath = '';
       setItemName('');
       setSellingPrice('');
       setCaption('');
+      setImageFile(null);
+      setImagePreview('');
       setShowForm(false);
       await loadMarketplace();
     } catch (err) {
+      if (uploadedImagePath) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from('marketplace-images')
+            .remove([uploadedImagePath]);
+          if (cleanupError) console.error('Unable to remove the unlisted marketplace photo:', cleanupError);
+        } catch (cleanupError) {
+          console.error('Unable to remove the unlisted marketplace photo:', cleanupError);
+        }
+      }
       setErrorMsg(err.message || 'Could not post item.');
     } finally {
       setSubmitting(false);
@@ -387,9 +451,22 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
             </div>
           </div>
 
-          <p className="rounded-lg border border-slate-700 bg-[#070a18] px-3 py-2 text-xs text-slate-400">
-            Listings are text-only while user-uploaded media moderation is unavailable.
-          </p>
+          <label className="block cursor-pointer rounded-lg border border-dashed border-slate-700 bg-[#070a18] p-3 text-xs text-slate-300 hover:border-fuchsia-500/50">
+            <span className="inline-flex items-center gap-2">
+              <ImagePlus className="h-4 w-4 text-fuchsia-300" />
+              {imageFile ? imageFile.name : 'Add an item photo (JPEG, PNG, or WebP, max 5 MB)'}
+            </span>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              disabled={submitting}
+              onChange={chooseImage}
+            />
+          </label>
+          {imagePreview && (
+            <img src={imagePreview} alt="Marketplace item preview" className="max-h-56 rounded-lg object-contain" />
+          )}
 
           <div>
             <label className="block text-xs text-slate-300 mb-1">Caption & Condition</label>
@@ -465,6 +542,14 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                 className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#0c1024] overflow-hidden"
               >
                 <div>
+                  {item.image_url && (
+                    <img
+                      src={item.image_url}
+                      alt={item.item_name}
+                      className="max-h-64 w-full bg-[#070a18] object-contain"
+                      loading="lazy"
+                    />
+                  )}
                   <div className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-bold text-base text-white">

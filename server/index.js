@@ -42,6 +42,7 @@ const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
   .split(',')
   .map((o) => o.trim())
   .filter(Boolean);
+allowedOrigins.push('https://localhost', 'capacitor://localhost');
 
 app.use(
   cors({

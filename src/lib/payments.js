@@ -1,9 +1,11 @@
 import { supabase } from './supabase';
 
 const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
-const API_BASE = import.meta.env.DEV
-  ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
-  : '';
+const API_BASE = configuredApiUrl
+  ? configuredApiUrl.replace(/\/+$/, '')
+  : import.meta.env.DEV
+    ? 'http://localhost:4000'
+    : '';
 
 async function getAccessToken() {
   if (!supabase) throw new Error('Payments are unavailable because Supabase is not configured.');

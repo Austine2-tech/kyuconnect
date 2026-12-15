@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, UserCheck, UserPlus, Users, AlertCircle } from 'lucide-react';
+import { AlertCircle, MessageCircle, ShieldCheck, UserCheck, UserPlus, UserRound } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export default function PublicProfileView({
@@ -8,6 +8,7 @@ export default function PublicProfileView({
   onMessage,
 }) {
   const [member, setMember] = useState(null);
+  const [avatarUrl, setAvatarUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingFollow, setSavingFollow] = useState(false);
   const [error, setError] = useState('');
@@ -19,12 +20,25 @@ export default function PublicProfileView({
       : Promise.reject(new Error('This member profile could not be opened.'));
 
     request
-      .then(({ data, error: loadError }) => {
+      .then(async ({ data, error: loadError }) => {
         if (loadError) throw loadError;
         if (!active) return;
         const result = Array.isArray(data) ? data[0] : data;
         setMember(result || null);
         if (!result) setError('This member profile could not be found.');
+        if (result?.avatar_url) {
+          if (result.avatar_url.startsWith('http')) {
+            setAvatarUrl(result.avatar_url);
+          } else {
+            const { data: avatar, error: avatarError } = await supabase.storage
+              .from('profile-photos')
+              .createSignedUrl(result.avatar_url, 3600);
+            if (avatarError) throw avatarError;
+            if (active) setAvatarUrl(avatar.signedUrl);
+          }
+        } else {
+          setAvatarUrl('');
+        }
       })
       .catch((loadError) => {
         if (active) {
@@ -82,13 +96,29 @@ export default function PublicProfileView({
     <section className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs uppercase tracking-wider text-slate-400">Anonymous member</p>
-          <h1 className="mt-1 text-xl font-bold text-white">{member.user_code}</h1>
+          <div className="flex items-center gap-3">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126]">
+              {avatarUrl ? (
+                <img src={avatarUrl} alt={`${member.user_code} profile`} className="h-full w-full object-cover" />
+              ) : (
+                <UserRound className="h-7 w-7 text-slate-500" aria-hidden="true" />
+              )}
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-wider text-slate-400">Campus member</p>
+              <h1 className="mt-1 text-xl font-bold text-white">{member.user_code}</h1>
+            </div>
+          </div>
+          {member.is_admin && (
+            <p className="mt-2 inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs text-sky-200">
+              <ShieldCheck className="h-3.5 w-3.5" /> Verified Admin
+            </p>
+          )}
           {member.is_kyu_verified && (
             <p className="mt-1 text-xs text-emerald-300">Verified KyU member</p>
           )}
         </div>
-        <Users className="h-8 w-8 text-purple-300" aria-hidden="true" />
+        <ShieldCheck className="h-8 w-8 text-purple-300" aria-hidden="true" />
       </div>
 
       {error && (

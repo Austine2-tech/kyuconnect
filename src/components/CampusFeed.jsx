@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   AlertCircle,
   CornerDownRight,
+  ShieldCheck,
+  UserRound,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -76,14 +78,14 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
 
     const [
       { data: postsData, error: postsError },
-      { data: profilesData },
+      { data: profilesData, error: profilesError },
       { data: reactionsData },
       { data: commentsData },
     ] = await Promise.all([
       supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
         .from('profiles')
-        .select('id, user_code, course, is_kyu_verified'),
+        .select('id, user_code, course, is_kyu_verified, avatar_url, role'),
       supabase.from('post_reactions').select('*'),
       supabase.from('post_comments').select('*').order('created_at', { ascending: true }),
     ]);
@@ -110,6 +112,9 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
     setComments(commentsData || []);
     if (postsError) {
       setActionError(`Could not load campus posts: ${postsError.message}`);
+    }
+    if (profilesError) {
+      setActionError(`Could not load member profiles: ${profilesError.message}`);
     }
 
     if (loadedPosts.length) {
@@ -140,14 +145,33 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
 
     const map = {};
     (profilesData || []).forEach((p) => {
-      map[p.id] = p;
+      map[p.id] = {
+        ...p,
+        avatar_display_url: p.avatar_url?.startsWith('http') ? p.avatar_url : '',
+      };
     });
+
+    const storedAvatars = (profilesData || []).filter(
+      (member) => member.avatar_url && !member.avatar_url.startsWith('http')
+    );
+    if (storedAvatars.length) {
+      const { data: signedUrls, error: avatarError } = await supabase.storage
+        .from('profile-photos')
+        .createSignedUrls(storedAvatars.map((member) => member.avatar_url), 3600);
+      if (avatarError) {
+        setActionError(`Could not load member profile photos: ${avatarError.message}`);
+      } else {
+        storedAvatars.forEach((member, index) => {
+          map[member.id].avatar_display_url = signedUrls?.[index]?.signedUrl || '';
+        });
+      }
+    }
     setProfilesMap(map);
     setLoading(false);
   }, [user]);
 
   useEffect(() => {
-    loadFeed();
+    Promise.resolve().then(loadFeed);
   }, [loadFeed]);
 
   async function handleCreatePost(e) {
@@ -642,6 +666,23 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile?.(author?.user_code)}
+                      disabled={!author?.user_code}
+                      aria-label={`View ${author?.user_code || 'member'} profile`}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126] disabled:cursor-default"
+                    >
+                      {author?.avatar_display_url ? (
+                        <img
+                          src={author.avatar_display_url}
+                          alt={`${author.user_code} profile`}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <UserRound className="h-5 w-5 text-slate-500" aria-hidden="true" />
+                      )}
+                    </button>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
@@ -654,6 +695,11 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                         </button>
                         {author?.is_kyu_verified && (
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                        )}
+                        {author?.role === 'admin' && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-950/50 px-1.5 py-0.5 text-[9px] font-semibold text-sky-200">
+                            <ShieldCheck className="h-3 w-3" /> Verified Admin
+                          </span>
                         )}
                       </div>
                       <p className="text-[11px] text-purple-300">
