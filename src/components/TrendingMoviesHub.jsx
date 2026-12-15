@@ -5,11 +5,9 @@ import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
 
 const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
-const API_URL = configuredApiUrl
-  ? configuredApiUrl.replace(/\/+$/, '')
-  : import.meta.env.DEV
-    ? 'http://localhost:4000'
-    : '';
+const API_URL = import.meta.env.DEV
+  ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
+  : '';
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const API_UNAVAILABLE_MESSAGE =
   'Trending Movies could not reach its API. Check that the server is running and that production /api routing is configured.';

@@ -55,6 +55,6 @@ Netlify Functions expose payment and OTP endpoints under `/api/`. Leave `VITE_OT
 
 ## Android APK
 
-The Android app is packaged with Capacitor. Pushes to `main` build an installable debug-signed APK and publish it as a GitHub Release; the workflow artifact is also retained for 90 days. Download the APK from the repository's Releases page and allow installation from the browser or file manager when Android prompts. This sideloadable APK is not Play Store-signed.
+The Android app is packaged with Capacitor and loads the hosted site at `https://kyuconnect.vercel.app`, so an internet connection is required. Pushes to `main` build an installable debug-signed APK and publish it as a GitHub Release; the workflow artifact is also retained for 90 days. Download the APK from the repository's Releases page and allow installation from the browser or file manager when Android prompts. This sideloadable APK is not Play Store-signed.
 
-The Android build uses the production API at `https://kyuconnect.vercel.app`. Ensure the GitHub repository has Actions secrets named `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; the APK build fails clearly if either is missing. The Express API permits Capacitor's local HTTPS origin for mobile API requests.
+The APK uses the same production Supabase and API configuration as the hosted site; no Supabase credentials are copied into GitHub Actions or the APK build.

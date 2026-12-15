@@ -36,15 +36,7 @@ jobs:
         run: npm ci
 
       - name: Build web app and sync Capacitor
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_OTP_API_URL: https://kyuconnect.vercel.app
         run: |
-          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
-            echo "::error::Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY as GitHub Actions secrets."
-            exit 1
-          fi
           npm run build
           npx --yes @capacitor/cli@7 cap add android
           npx --yes @capacitor/cli@7 cap sync android
