@@ -38,8 +38,8 @@ jobs:
       - name: Build web app and sync Capacitor
         run: |
           npm run build
-          npx --yes @capacitor/cli@7 cap add android
-          npx --yes @capacitor/cli@7 cap sync android
+          npx --yes @capacitor/cli@7 add android
+          npx --yes @capacitor/cli@7 sync android
 
       - name: Build installable APK
         working-directory: android
