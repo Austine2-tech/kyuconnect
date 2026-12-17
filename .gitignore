@@ -25,3 +25,19 @@ dist-ssr
 *.sw?
 
 *.bak
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+/server/.env
+
+# Dependencies
+node_modules/
+
+# Build files
+dist/
+.env
+.env.local
+server/.env
+*.env
