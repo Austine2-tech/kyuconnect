@@ -81,6 +81,7 @@ const paylorPayments = createPaylorPaymentsService({
   apiKey: process.env.PAYLOR_API_KEY,
   webhookSecret: process.env.PAYLOR_WEBHOOK_SECRET,
   callbackUrl: process.env.PAYLOR_CALLBACK_URL,
+  channelId: process.env.PAYLOR_CHANNEL_ID || undefined,
 });
 
 const transporter = nodemailer.createTransport({
