@@ -7,7 +7,33 @@ const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
 const OTP_API_URL = import.meta.env.DEV
   ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
   : '';
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // size of the original photo the member may pick
+// Vercel rejects request bodies over ~4.5 MB and base64 adds a third, so photos are
+// shrunk in the browser to at most this many bytes before upload.
+const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
+const MAX_UPLOAD_DIMENSION = 2400;
+
+async function prepareImageForUpload(file) {
+  if (file.size <= MAX_UPLOAD_BYTES && file.type === 'image/jpeg') return file;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new Error('This photo could not be read. Try a different JPG or PNG.');
+  const scale = Math.min(1, MAX_UPLOAD_DIMENSION / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  for (const quality of [0.88, 0.8, 0.7, 0.6, 0.5]) {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (blob && blob.size <= MAX_UPLOAD_BYTES) {
+      return new File([blob], 'photo.jpg', { type: 'image/jpeg' });
+    }
+  }
+  throw new Error('This photo is too detailed to send. Try a smaller one.');
+}
 
 function PrivateChatImage({ messageId }) {
   const [source, setSource] = useState('');
@@ -172,7 +198,7 @@ export default function DirectMessagesHub({
   async function handleSendImage(file) {
     if (!supabase || uploadingImage || sending) return;
     if (file.size > MAX_IMAGE_BYTES) {
-      setError('Photos must be 5 MB or smaller.');
+      setError('Photos must be 15 MB or smaller.');
       return;
     }
     if (!['image/jpeg', 'image/png'].includes(file.type)) {
@@ -188,6 +214,7 @@ export default function DirectMessagesHub({
       const token = sessionData.session?.access_token;
       if (!token) throw new Error('Sign in again before sending a photo.');
 
+      const uploadFile = await prepareImageForUpload(file);
       const imageBase64 = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error('The selected photo could not be read.'));
@@ -198,7 +225,7 @@ export default function DirectMessagesHub({
           }
           resolve(reader.result.slice(reader.result.indexOf(',') + 1));
         };
-        reader.readAsDataURL(file);
+        reader.readAsDataURL(uploadFile);
       });
 
       const response = await fetch(`${OTP_API_URL}/api/umalaya/upload-image`, {
@@ -209,11 +236,24 @@ export default function DirectMessagesHub({
         },
         body: JSON.stringify({
           recipientUserCode: partnerCode.trim().toUpperCase(),
-          contentType: file.type,
+          contentType: uploadFile.type,
           imageBase64,
         }),
       });
-      const result = await response.json();
+      const rawBody = await response.text();
+      let result = null;
+      try {
+        result = JSON.parse(rawBody);
+      } catch {
+        // The server answered with a web page instead of JSON (API not deployed/reachable, or too large).
+      }
+      if (!result) {
+        throw new Error(
+          response.status === 413
+            ? 'This photo is too large to send. Try a smaller one.'
+            : `The photo service is unavailable right now (status ${response.status}). Please try again shortly.`
+        );
+      }
       if (!response.ok) throw new Error(result.error || 'The photo could not be sent.');
 
       await loadMessages();

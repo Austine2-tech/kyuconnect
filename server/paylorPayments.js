@@ -49,6 +49,7 @@ export function createPaylorPaymentsService({
   apiKey,
   webhookSecret,
   callbackUrl,
+  channelId,
 }) {
   async function getExistingPayment(purpose, entityId, userId) {
     const { data, error } = await supabaseAdmin
@@ -192,12 +193,15 @@ export function createPaylorPaymentsService({
       throw insertError;
     }
 
+    // channelId picks which Paylor payment channel (your Till) receives the money.
+    // Leave it unset to use the merchant's default active channel.
     const requestBody = JSON.stringify({
       phone,
       amount,
       reference,
       description: paymentDescription(purpose),
       callbackUrl,
+      ...(channelId ? { channelId } : {}),
     });
 
     let response;

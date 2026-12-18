@@ -16,6 +16,8 @@ import {
   CornerDownRight,
   ShieldCheck,
   UserRound,
+  ImagePlus,
+  X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -27,6 +29,27 @@ const FEED_CATEGORIES = [
   { value: 'sports', label: 'Sports & Clubs' },
   { value: 'entertainment', label: 'Vibes & Entertainment' },
 ];
+const FEED_MEDIA_BUCKET = 'feed-media';
+const MAX_FEED_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_FEED_VIDEO_BYTES = 50 * 1024 * 1024; // Supabase free plan caps every file at 50 MB
+const FEED_MEDIA_TYPES = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
+function isVideoPath(path = '') {
+  return /\.(mp4|webm|mov)$/i.test(path);
+}
+
+function formatMegabytes(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 const ENGAGEMENT_MIGRATION_MESSAGE =
   'Post views and reposts are unavailable until the feed engagement SQL migration is applied.';
 
@@ -59,6 +82,10 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
   const [category, setCategory] = useState('campus');
   const [posting, setPosting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [mediaFile, setMediaFile] = useState(null);
+  const [mediaPreview, setMediaPreview] = useState('');
+  const [mediaUrls, setMediaUrls] = useState({});
+  const mediaInputRef = useRef(null);
 
   const [openComments, setOpenComments] = useState({});
   const [commentDrafts, setCommentDrafts] = useState({});
@@ -108,6 +135,21 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
     }
 
     setPosts(loadedPosts);
+    const mediaPaths = loadedPosts
+      .map((post) => post.image_url)
+      .filter((path) => path && !/^https?:\/\//i.test(path));
+    if (mediaPaths.length) {
+      const { data: signedMedia } = await supabase.storage
+        .from(FEED_MEDIA_BUCKET)
+        .createSignedUrls(mediaPaths, 3600);
+      const nextUrls = {};
+      (signedMedia || []).forEach((item) => {
+        if (item?.path && item.signedUrl) nextUrls[item.path] = item.signedUrl;
+      });
+      setMediaUrls(nextUrls);
+    } else {
+      setMediaUrls({});
+    }
     setReactions(reactionsData || []);
     setComments(commentsData || []);
     if (postsError) {
@@ -174,6 +216,37 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
     Promise.resolve().then(loadFeed);
   }, [loadFeed]);
 
+  function clearMedia() {
+    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
+    setMediaFile(null);
+    setMediaPreview('');
+    if (mediaInputRef.current) mediaInputRef.current.value = '';
+  }
+
+  function handlePickMedia(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const isVideo = file.type.startsWith('video/');
+    if (!FEED_MEDIA_TYPES[file.type]) {
+      setFeedback({ type: 'error', text: 'Use a JPG, PNG, WebP, GIF, MP4, WebM or MOV file.' });
+      event.target.value = '';
+      return;
+    }
+    const limit = isVideo ? MAX_FEED_VIDEO_BYTES : MAX_FEED_IMAGE_BYTES;
+    if (file.size > limit) {
+      setFeedback({
+        type: 'error',
+        text: `${isVideo ? 'Videos' : 'Photos'} must be ${formatMegabytes(limit)} or smaller (yours is ${formatMegabytes(file.size)}).`,
+      });
+      event.target.value = '';
+      return;
+    }
+    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
+    setFeedback(null);
+    setMediaFile(file);
+    setMediaPreview(URL.createObjectURL(file));
+  }
+
   async function handleCreatePost(e) {
     e.preventDefault();
     if (!supabase || !user || !content.trim()) return;
@@ -187,14 +260,28 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
         return;
       }
 
+      let mediaPath = null;
+      if (mediaFile) {
+        const extension = FEED_MEDIA_TYPES[mediaFile.type];
+        mediaPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from(FEED_MEDIA_BUCKET)
+          .upload(mediaPath, mediaFile, { contentType: mediaFile.type, upsert: false });
+        if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`);
+      }
+
       const { error } = await supabase.from('posts').insert({
         author_id: user.id,
         content: content.trim(),
-        image_url: null,
+        image_url: mediaPath,
         category,
       });
-      if (error) throw error;
+      if (error) {
+        if (mediaPath) await supabase.storage.from(FEED_MEDIA_BUCKET).remove([mediaPath]);
+        throw error;
+      }
 
+      clearMedia();
       setContent('');
       setFeedback({ type: 'success', text: 'Posted to the KyU Campus Feed!' });
       await loadFeed();
@@ -353,6 +440,9 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
         throw new Error('The delete was not permitted. Check the post delete policy in Supabase.');
       }
 
+      if (post.image_url && !/^https?:\/\//i.test(post.image_url)) {
+        await supabase.storage.from(FEED_MEDIA_BUCKET).remove([post.image_url]);
+      }
       setPosts((prev) => prev.filter((item) => item.id !== postId));
       setReactions((prev) => prev.filter((item) => item.post_id !== postId));
       setComments((prev) => prev.filter((item) => item.post_id !== postId));
@@ -566,6 +656,24 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
           className="w-full rounded-xl bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none resize-none"
         />
 
+        {mediaFile && mediaPreview && (
+          <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-black">
+            {mediaFile.type.startsWith('video/') ? (
+              <video src={mediaPreview} controls playsInline className="max-h-64 w-full object-contain" />
+            ) : (
+              <img src={mediaPreview} alt="Selected upload preview" className="max-h-64 w-full object-contain" />
+            )}
+            <button
+              type="button"
+              onClick={clearMedia}
+              aria-label="Remove attached file"
+              className="absolute right-2 top-2 rounded-full bg-black/70 p-1.5 text-white hover:bg-rose-600 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {feedback && (
           <div
             className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${
@@ -583,7 +691,26 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <div>
+            <input
+              ref={mediaInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+              onChange={handlePickMedia}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => mediaInputRef.current?.click()}
+              disabled={posting}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-purple-200 hover:border-purple-500 disabled:opacity-50 cursor-pointer"
+              title="Photos up to 10 MB, videos up to 50 MB"
+            >
+              <ImagePlus className="h-3.5 w-3.5" />
+              Photo / Video
+            </button>
+          </div>
           <button
             type="submit"
             disabled={posting}
@@ -736,6 +863,27 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                 <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
                   {post.content}
                 </p>
+
+                {post.image_url && (mediaUrls[post.image_url] || /^https?:\/\//i.test(post.image_url)) && (
+                  <div className="overflow-hidden rounded-xl border border-slate-800 bg-black">
+                    {isVideoPath(post.image_url) ? (
+                      <video
+                        src={mediaUrls[post.image_url] || post.image_url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="max-h-[28rem] w-full object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={mediaUrls[post.image_url] || post.image_url}
+                        alt="Post attachment"
+                        loading="lazy"
+                        className="max-h-[28rem] w-full object-contain"
+                      />
+                    )}
+                  </div>
+                )}
 
                 <div className="flex flex-col gap-3 border-t border-slate-800/80 pt-2 text-xs sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
