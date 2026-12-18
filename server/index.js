@@ -553,15 +553,21 @@ app.post('/api/verify-otp', async (req, res) => {
   return res.status(statusCode).json(body);
 });
 
-app.listen(PORT, () => {
-  console.log(`KYU CONNECT Nodemailer OTP server running on http://localhost:${PORT}`);
-  prepareImageOcr()
-    .then(() => console.log('Umalaya image OCR ready (English model)'))
-    .catch((error) =>
-      console.error('Umalaya image OCR is unavailable; photo uploads will be denied:', error?.message || 'Unknown error')
-    );
-  transporter
-    .verify()
-    .then(() => console.log('SMTP authentication succeeded'))
-    .catch((error) => console.error('SMTP authentication failed:', error.message));
-});
+// On Vercel the app is exported as a serverless handler (see api/index.js);
+// only start a long-running listener for local/standalone use.
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`KYU CONNECT Nodemailer OTP server running on http://localhost:${PORT}`);
+    prepareImageOcr()
+      .then(() => console.log('Umalaya image OCR ready (English model)'))
+      .catch((error) =>
+        console.error('Umalaya image OCR is unavailable; photo uploads will be denied:', error?.message || 'Unknown error')
+      );
+    transporter
+      .verify()
+      .then(() => console.log('SMTP authentication succeeded'))
+      .catch((error) => console.error('SMTP authentication failed:', error.message));
+  });
+}
+
+export default app;
