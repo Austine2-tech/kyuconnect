@@ -1,7 +1,16 @@
-import { createWorker } from 'tesseract.js';
-import englishData from '@tesseract.js-data/eng';
-import jsQR from 'jsqr';
-import sharp from 'sharp';
+// The image libraries are loaded on first use, not at startup. sharp ships a native binary and
+// tesseract.js is large; if either fails to load on the host, only photo screening should fail -
+// never the whole API (signup OTP, payments, ...).
+let sharpModule;
+let jsQrModule;
+async function loadSharp() {
+  sharpModule ??= (await import('sharp')).default;
+  return sharpModule;
+}
+async function loadJsQr() {
+  jsQrModule ??= (await import('jsqr')).default;
+  return jsQrModule;
+}
 
 const MAX_IMAGE_PIXELS = 40_000_000;
 const MAX_IMAGE_DIMENSION = 10_000;
@@ -14,11 +23,12 @@ export class InvalidImageError extends Error {}
 
 async function getOcrWorker() {
   if (!workerPromise) {
-    workerPromise = createWorker('eng', 1, {
+    workerPromise = Promise.all([import('tesseract.js'), import('@tesseract.js-data/eng')]).then(
+      ([{ createWorker }, { default: englishData }]) => createWorker('eng', 1, {
       langPath: englishData.langPath,
       gzip: englishData.gzip,
       cacheMethod: 'none',
-    }).then(async (worker) => {
+    })).then(async (worker) => {
       await worker.setParameters({ user_defined_dpi: '300' });
       workerReady = true;
       return worker;
@@ -42,7 +52,7 @@ export function isImageOcrReady() {
 export async function inspectImage(buffer) {
   let metadata;
   try {
-    metadata = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).metadata();
+    metadata = await (await loadSharp())(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).metadata();
   } catch {
     throw new InvalidImageError('The image could not be decoded.');
   }
@@ -60,7 +70,7 @@ export async function inspectImage(buffer) {
 
   let normalized;
   try {
-    normalized = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS })
+    normalized = await (await loadSharp())(buffer, { limitInputPixels: MAX_IMAGE_PIXELS })
       .rotate()
       .resize({
         width: OCR_MAX_DIMENSION,
@@ -80,10 +90,11 @@ export async function inspectImage(buffer) {
     normalized.data.byteOffset,
     normalized.data.byteLength
   );
+  const jsQR = await loadJsQr();
   const qrCode = jsQR(pixels, normalized.info.width, normalized.info.height, {
     inversionAttempts: 'attemptBoth',
   });
-  const sanitizedImage = await sharp(normalized.data, {
+  const sanitizedImage = await (await loadSharp())(normalized.data, {
     raw: {
       width: normalized.info.width,
       height: normalized.info.height,
