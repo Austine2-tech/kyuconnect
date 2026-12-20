@@ -110,7 +110,7 @@ export function createPaylorPaymentsService({
         throw new PaymentError(404, 'The contact-exchange request could not be found.');
       }
       amount = Number(request.amount_kes);
-      if (amount !== 300) throw new PaymentError(409, 'The contact-exchange fee is not configured correctly.');
+      if (amount !== 100) throw new PaymentError(409, 'The contact-exchange fee is not configured correctly.');
       if (!['pending_payment', 'under_review', 'approved'].includes(request.status)) {
         throw new PaymentError(409, 'This contact-exchange request is no longer payable.');
       }

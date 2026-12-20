@@ -212,8 +212,7 @@ export default function TrendingMoviesHub() {
           <h1 className="text-lg font-bold">Trending Movies</h1>
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          Share movie titles and poster images. Posters are OCR-screened and QR codes are rejected
-          before they are stored; failed screening means no upload.
+          Share movie titles and poster images. Pick a clear poster image and add the title.
         </p>
       </header>
 
@@ -262,7 +261,7 @@ export default function TrendingMoviesHub() {
             disabled={uploading || !title.trim() || !imageFile}
             className="rounded-lg bg-fuchsia-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
           >
-            {uploading ? 'Screening poster...' : 'Add Movie'}
+            {uploading ? 'Uploading poster...' : 'Add Movie'}
           </button>
         </div>
         <div className="overflow-hidden rounded-lg border border-slate-800 bg-[#0d1126]">

@@ -336,7 +336,7 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
             />
             <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
               <p className="text-xs text-amber-100">
-                Have both agreed to meet? Request an admin-assisted contact exchange for KES 300.
+                Have both agreed to meet? Request an admin-assisted contact exchange for KES 100.
                 Admins verify payment and agreement; contact details are not shared in chat.
               </p>
               <button

@@ -42,7 +42,7 @@ test('rejects invalid Paylor webhook signatures before touching payment records'
     transaction: {
       id: 'provider-transaction',
       reference: `KYU-${'A'.repeat(32)}`,
-      amount: 300,
+      amount: 100,
       status: 'COMPLETED',
     },
   }));
@@ -73,7 +73,7 @@ test('accepts a correctly signed Paylor payment confirmation', async () => {
     transaction: {
       id: 'provider-transaction',
       reference: `KYU-${'A'.repeat(32)}`,
-      amount: 300,
+      amount: 100,
       status: 'COMPLETED',
       mpesaReceipt: 'QWERTY123',
     },
@@ -81,6 +81,6 @@ test('accepts a correctly signed Paylor payment confirmation', async () => {
   const signature = crypto.createHmac('sha256', 'test-secret').update(body).digest('hex');
 
   assert.deepEqual(await service.handleCallback(body, signature), { received: true });
-  assert.equal(rpcArguments.p_amount_kes, 300);
+  assert.equal(rpcArguments.p_amount_kes, 100);
   assert.equal(rpcArguments.p_mpesa_receipt, 'QWERTY123');
 });
