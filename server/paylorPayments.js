@@ -37,6 +37,15 @@ function verifySignature(rawBody, signature, secret) {
   return received.length === expected.length && crypto.timingSafeEqual(received, expected);
 }
 
+// Paylor explains a failed payment in one of several fields; surface the first readable one.
+export function extractFailureReason(transaction) {
+  for (const key of ['failureReason', 'failure_reason', 'resultDesc', 'resultDescription', 'statusMessage', 'errorMessage', 'message', 'description']) {
+    const value = transaction?.[key];
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 160);
+  }
+  return '';
+}
+
 function paymentDescription(purpose) {
   if (purpose === 'contact_exchange') return 'KYU CONNECT Umalaya contact exchange';
   if (purpose === 'event_entry') return 'KYU CONNECT campus event entry';
@@ -320,13 +329,15 @@ export function createPaylorPaymentsService({
     }
 
     if (transaction.status === 'FAILED') {
+      const failureReason = extractFailureReason(transaction);
+      console.error('Paylor payment failed:', data.reference, failureReason || '(no reason given)', Object.keys(transaction).join(','));
       const { error: updateError } = await supabaseAdmin
         .from('payment_transactions')
         .update({ status: 'failed' })
         .eq('reference', data.reference)
         .eq('status', 'pending');
       if (updateError) throw updateError;
-      return { ...data, status: 'failed' };
+      return { ...data, status: 'failed', failure_reason: failureReason };
     }
 
     return {
@@ -359,6 +370,7 @@ export function createPaylorPaymentsService({
     }
 
     if (payload.event === 'payment.failed') {
+      console.error('Paylor webhook payment.failed:', reference, extractFailureReason(transaction) || extractFailureReason(payload) || '(no reason given)');
       const { error } = await supabaseAdmin
         .from('payment_transactions')
         .update({ status: 'failed' })
