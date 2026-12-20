@@ -102,7 +102,7 @@ export default function CampusEventsHub() {
         }
         if (payment.status === 'failed') {
           setWatchingReference('');
-          setFeedback({ type: 'error', text: 'The entry payment was not completed. You can try the prompt again.' });
+          setFeedback({ type: 'error', text: `The entry payment was not completed${payment.failure_reason ? ` (${payment.failure_reason})` : ''}. You can try the prompt again.` });
           return;
         }
       } catch {
