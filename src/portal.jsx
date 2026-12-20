@@ -34,8 +34,8 @@ import PublicProfileView from './components/PublicProfileView';
 import DirectMessagesHub from './components/DirectMessagesHub';
 import NotificationCenter from './components/NotificationCenter';
 
-// Each module gets its own mood: two glow colours (r g b) behind the content.
-// Content cards keep their dark backgrounds, so text stays readable on every theme.
+// Each module gets a quiet section tint (r g b): `a` is the main tint, `b` a faint second glow.
+// Kept subtle on purpose so the app reads as one brand, not a rainbow. Cards stay dark for readable text.
 const TAB_THEMES = {
   feed: { a: '168 85 247', b: '236 72 153' },          // purple + pink: the social heartbeat
   market: { a: '16 185 129', b: '245 158 11' },        // emerald + amber: money and trade
@@ -415,7 +415,7 @@ export function AuthPortal() {
           aria-hidden="true"
           className="kyu-theme-glow fixed inset-0 pointer-events-none"
           style={{
-            background: `radial-gradient(70% 45% at 12% 0%, rgb(${theme.a} / 0.40), transparent 70%), radial-gradient(60% 45% at 100% 55%, rgb(${theme.b} / 0.30), transparent 70%), radial-gradient(70% 40% at 20% 100%, rgb(${theme.a} / 0.20), transparent 70%)`,
+            background: `radial-gradient(70% 45% at 12% 0%, rgb(${theme.a} / 0.18), transparent 70%), radial-gradient(60% 45% at 100% 55%, rgb(${theme.b} / 0.08), transparent 70%)`,
           }}
         />
       )}
@@ -551,14 +551,15 @@ export function AuthPortal() {
                     <nav
                       id="dashboard-module-menu"
                       aria-label="Dashboard modules"
-                      className="absolute left-0 top-full z-30 mt-2 max-h-[calc(100dvh-12rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#090d1f] p-3 shadow-2xl sm:max-h-[70vh]"
+                      className="absolute left-0 top-full z-30 mt-2 max-h-[calc(100dvh-12rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[#272E56] bg-[#0A0D1F] p-3 shadow-2xl sm:max-h-[70vh]"
                     >
                       <h2 className="px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
                         Choose a module
                       </h2>
-                      <div className="grid grid-cols-2 gap-1">
+                      <div className="grid grid-cols-2 gap-2">
                         {navItems.map((item) => {
                           const active = activeTab === item.id;
+                          const tint = (TAB_THEMES[item.id] || DEFAULT_THEME).a;
                           return (
                             <a
                               key={item.id}
@@ -570,12 +571,18 @@ export function AuthPortal() {
                                 setDashboardOpen(false);
                               }}
                               aria-current={active ? 'page' : undefined}
-                              className={`flex min-h-9 items-center rounded-lg px-2.5 py-2 text-xs font-medium leading-tight transition cursor-pointer ${
+                              style={active ? { borderColor: `rgb(${tint} / 0.7)`, background: `rgb(${tint} / 0.18)` } : undefined}
+                              className={`flex min-h-[64px] flex-col justify-between rounded-2xl border px-3 py-2.5 text-xs font-bold leading-tight transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400 ${
                                 active
-                                  ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                                  : 'text-slate-300 hover:bg-[#151a31] hover:text-white'
+                                  ? 'text-white'
+                                  : 'border-[#272E56] bg-[#141936] text-slate-200 hover:bg-[#1B2145] hover:text-white'
                               }`}
                             >
+                              <span
+                                aria-hidden="true"
+                                className="h-5 w-5 rounded-lg border"
+                                style={{ background: `rgb(${tint} / 0.22)`, borderColor: `rgb(${tint} / 0.5)` }}
+                              />
                               {item.label}
                             </a>
                           );
@@ -687,7 +694,7 @@ export function AuthPortal() {
               <div aria-hidden="true" className="h-20" />
               <nav
                 aria-label="Main navigation"
-                className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-[#090d1f]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+                className="fixed inset-x-0 bottom-0 z-40 border-t border-[#1E2447] bg-[#0F1330]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
               >
                 <div className="mx-auto grid max-w-xl grid-cols-4">
                   {bottomNavItems.map(({ id, label, path, Icon }) => {
@@ -703,12 +710,13 @@ export function AuthPortal() {
                         }}
                         aria-current={active ? 'page' : undefined}
                         style={active ? { color: `rgb(${(TAB_THEMES[id] || DEFAULT_THEME).a})` } : undefined}
-                        className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold transition cursor-pointer ${
-                          active ? '' : 'text-slate-400 hover:text-white'
+                        className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400 ${
+                          active ? 'font-bold' : 'text-[#9099BF] hover:text-white'
                         }`}
                       >
                         <Icon
-                          className="h-5 w-5"
+                          className="h-6 w-6"
+                          strokeWidth={1.75}
                           style={active ? { filter: `drop-shadow(0 0 6px rgb(${(TAB_THEMES[id] || DEFAULT_THEME).a} / 0.7))` } : undefined}
                         />
                         {label}
