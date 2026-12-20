@@ -60,8 +60,15 @@ app.use(express.json({
   },
 }));
 
-const supabaseUrl = process.env.SUPABASE_URL;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+// Vercel values are often pasted with quotes/spaces or a trailing slash; clean them up.
+function cleanEnv(value) {
+  return String(value ?? '').trim().replace(/^['"]|['"]$/g, '').trim();
+}
+// SUPABASE_URL is preferred; fall back to the browser variable so one URL works for both.
+const supabaseUrl = cleanEnv(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)
+  .replace(/\/+$/, '')
+  .replace(/\/rest\/v1$/, '');
+const supabaseServiceKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
 
 const hasRealSupabaseUrl =
   typeof supabaseUrl === 'string' &&
@@ -227,6 +234,9 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     supabaseConfigured: Boolean(supabaseAdmin),
+    // Which Vercel variable is missing (names only, never values).
+    supabaseUrlSet: hasRealSupabaseUrl,
+    supabaseServiceKeySet: Boolean(supabaseServiceKey),
     paylorConfigured: Boolean(
       process.env.PAYLOR_API_KEY &&
       process.env.PAYLOR_WEBHOOK_SECRET &&
