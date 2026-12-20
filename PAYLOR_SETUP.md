@@ -1,6 +1,6 @@
 # Paylor M-Pesa (Till) setup for KYU CONNECT
 
-The app already sends the M-Pesa STK prompt for Umalaya contact exchange (KES 300), Marketplace fees and paid
+The app already sends the M-Pesa STK prompt for Umalaya contact exchange (KES 100), Marketplace fees and paid
 events. It only needs your Paylor account details added as **environment variables** (never in code).
 
 ## 1. In Paylor (app.paylorke.com)

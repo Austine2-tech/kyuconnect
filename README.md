@@ -8,7 +8,7 @@ A campus community, social discovery, and admin-assisted introduction platform f
 - **Campus Modules:** Lost & Found with admin-coordinated collection and item photos, anonymous confessions, an admin-reviewed hiring board, and trending movie uploads.
 - **Student Profiles & Searchable Directory:** School/faculty, course, year of study, interests, bio, searchable campus members, member-visible profile photos, and follow controls.
 - **Campus Announcements:** Administrators can publish updates for all members in the notification center.
-- **Admin-Assisted Introductions:** Paylor STK Push checkout for the KES 300 introduction fee, followed by admin-assisted coordination and contact reveal after approval.
+- **Admin-Assisted Introductions:** Paylor STK Push checkout for the KES 100 introduction fee, followed by admin-assisted coordination and contact reveal after approval.
 - **Marketplace Escrow:** A seller-paid 10% fee, marked paid only after a verified Paylor payment confirmation.
 - **Paid Campus Events:** Paid RSVPs are recorded only after a verified Paylor payment confirmation.
 - **Campus Safety:** Students can submit safety reports through the in-app reporting flow.
@@ -31,7 +31,7 @@ npm --prefix server run dev
 
 Keep server credentials out of frontend `VITE_` variables and source control. For Paylor, set `PAYLOR_API_KEY` and `PAYLOR_WEBHOOK_SECRET` in `server/.env` and keep the merchant's service-credit balance funded. Configure the settlement destination in your Paylor merchant account; the STK Push prompts the payer's mobile number, while collections first settle to your Paylor merchant wallet. For local live testing, expose the API on port 4000 through a public HTTPS tunnel and set `PAYLOR_CALLBACK_URL` to that tunnel's `/api/payments/paylor-callback` URL.
 
-Apply `supabase/payments.sql` after `supabase/schema.sql`, `supabase/privacy_social_messaging.sql`, `src/phase5_events.sql`, and `phase6_marketplace.sql`. This migration configures the KES 300 introduction fee and 10% Marketplace fee, and restricts paid RSVP and fee confirmation to verified Paylor callbacks.
+Apply `supabase/payments.sql` after `supabase/schema.sql`, `supabase/privacy_social_messaging.sql`, `src/phase5_events.sql`, and `phase6_marketplace.sql`. This migration configures the KES 100 introduction fee and 10% Marketplace fee, and restricts paid RSVP and fee confirmation to verified Paylor callbacks.
 
 After applying `supabase/schema.sql`, `supabase/privacy_social_messaging.sql`, and `supabase/campus_modules.sql`, run `supabase/profile_photos_and_module_repairs.sql` in the Supabase SQL Editor. It repairs older confession column names, restores authenticated hiring-job grants, and configures private profile photo storage.
 
