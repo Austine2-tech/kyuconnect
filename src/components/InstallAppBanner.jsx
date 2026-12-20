@@ -40,7 +40,7 @@ export default function InstallAppBanner() {
     <div
       role="dialog"
       aria-label="Install the KYU CONNECT Android app"
-      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md rounded-2xl border border-purple-500/40 bg-[#0d1126]/95 p-3 shadow-2xl shadow-purple-900/40 backdrop-blur"
+      className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-md rounded-2xl border border-purple-500/40 bg-[#0d1126]/95 p-3 shadow-2xl shadow-purple-900/40 backdrop-blur"
     >
       <button
         type="button"
