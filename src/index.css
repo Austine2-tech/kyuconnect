@@ -250,3 +250,13 @@
     transform: translateY(0);
   }
 }
+@keyframes kyuThemeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.kyu-theme-glow {
+  animation: kyuThemeIn 0.7s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kyu-theme-glow { animation: none; }
+}
