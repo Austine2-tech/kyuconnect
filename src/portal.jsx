@@ -10,6 +10,10 @@ import {
   LogOut,
   CheckCircle2,
   AlertCircle,
+  Home,
+  Store,
+  Flame,
+  Bell,
 } from 'lucide-react';
 import CampusEventsHub from './components/CampusEventsHub';
 import CampusMarketplaceHub from './components/CampusMarketplaceHub';
@@ -338,7 +342,16 @@ export function AuthPortal() {
 
   const showActiveSession = Boolean(user) && !isPasswordRecovery && authView !== 'set-password';
 
-  const navItems = [
+  // Pinned in the bottom bar (Home, Market, Umalaya, Profile) and the top bell (Notifications),
+  // so they are left out of the Dashboard menu. To swap the 3rd bottom tab, change 'umalaya' below.
+  const bottomNavItems = [
+    { id: 'feed', label: 'Home', path: '/', Icon: Home },
+    { id: 'market', label: 'Market', path: '/market', Icon: Store },
+    { id: 'umalaya', label: 'Umalaya', path: '/umalaya', Icon: Flame },
+    { id: 'profile', label: 'Profile', path: '/profile', Icon: User },
+  ];
+  const pinnedTabIds = new Set([...bottomNavItems.map((item) => item.id), 'notifications']);
+  const allNavItems = [
     { id: 'umalaya', label: 'Umalaya', path: '/umalaya' },
     { id: 'directory', label: 'Directory', path: '/directory' },
     { id: 'support', label: 'Support', path: '/support' },
@@ -354,6 +367,7 @@ export function AuthPortal() {
     { id: 'notifications', label: 'Notifications', path: '/notifications' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin', path: '/admin' }] : []),
   ];
+  const navItems = allNavItems.filter((item) => !pinnedTabIds.has(item.id));
 
   return (
     <main
@@ -424,13 +438,33 @@ export function AuthPortal() {
             </div>
 
             {user && (
-              <button
-                type="button"
-                onClick={signOutStudent}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#070a18] px-3 py-1.5 text-xs text-slate-300 hover:text-white hover:border-slate-500 transition cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" /> Sign Out
-              </button>
+              <div className="flex items-center gap-2">
+                {showActiveSession && (
+                  <a
+                    href="/notifications"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateToTab('notifications', '/notifications');
+                    }}
+                    aria-label="Notifications"
+                    aria-current={activeTab === 'notifications' ? 'page' : undefined}
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
+                      activeTab === 'notifications'
+                        ? 'border-transparent bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
+                        : 'border-slate-700/80 bg-[#070a18] text-slate-300 hover:text-white hover:border-slate-500'
+                    }`}
+                  >
+                    <Bell className="h-4 w-4" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={signOutStudent}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#070a18] px-3 py-1.5 text-xs text-slate-300 hover:text-white hover:border-slate-500 transition cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" /> Sign Out
+                </button>
+              </div>
             )}
           </div>
 
@@ -458,21 +492,6 @@ export function AuthPortal() {
               </div>
 
               <div className="relative flex items-center gap-2">
-                <a
-                  href="/"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateToTab('feed', '/');
-                  }}
-                  aria-current={activeTab === 'feed' ? 'page' : undefined}
-                  className={`inline-flex items-center rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                    activeTab === 'feed'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'border border-slate-800 bg-[#0c1126] text-slate-300 hover:border-purple-500/50 hover:text-white'
-                  }`}
-                >
-                  Home Feed
-                </a>
                 <button
                   type="button"
                   aria-expanded={dashboardOpen}
@@ -632,23 +651,35 @@ export function AuthPortal() {
                   onBackToFeed={() => navigateToTab('feed', '/feed')}
                 />
               )}
-              <div className="flex justify-end border-t border-slate-800 pt-4">
-                <a
-                  href="/profile"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateToTab('profile', '/profile');
-                  }}
-                  aria-current={activeTab === 'profile' ? 'page' : undefined}
-                  className={`inline-flex items-center rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
-                    activeTab === 'profile'
-                      ? 'bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                      : 'border border-slate-800 bg-[#0c1126] text-slate-300 hover:border-purple-500/50 hover:text-white'
-                  }`}
-                >
-                  Profile
-                </a>
-              </div>
+              <div aria-hidden="true" className="h-20" />
+              <nav
+                aria-label="Main navigation"
+                className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-[#090d1f]/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+              >
+                <div className="mx-auto grid max-w-xl grid-cols-4">
+                  {bottomNavItems.map(({ id, label, path, Icon }) => {
+                    const active = activeTab === id;
+                    return (
+                      <a
+                        key={id}
+                        href={path}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setDashboardOpen(false);
+                          navigateToTab(id, path);
+                        }}
+                        aria-current={active ? 'page' : undefined}
+                        className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold transition cursor-pointer ${
+                          active ? 'text-pink-400' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Icon className={`h-5 w-5 ${active ? 'drop-shadow-[0_0_6px_rgba(244,114,182,0.6)]' : ''}`} />
+                        {label}
+                      </a>
+                    );
+                  })}
+                </div>
+              </nav>
             </div>
           ) : activeTab === 'admin' ? (
             <AdminDashboard
