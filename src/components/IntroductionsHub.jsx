@@ -96,7 +96,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
         }
         if (payment.status === 'failed') {
           setWatchingReference('');
-          setFeedback({ type: 'error', text: 'Payment was not completed. You can try the payment prompt again.' });
+          setFeedback({ type: 'error', text: `Payment was not completed${payment.failure_reason ? ` (${payment.failure_reason})` : ''}. You can try the payment prompt again.` });
           await loadRequests();
           return;
         }
