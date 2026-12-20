@@ -34,25 +34,25 @@ import PublicProfileView from './components/PublicProfileView';
 import DirectMessagesHub from './components/DirectMessagesHub';
 import NotificationCenter from './components/NotificationCenter';
 
-// Each module gets a quiet section tint (r g b): `a` is the main tint, `b` a faint second glow.
-// Kept subtle on purpose so the app reads as one brand, not a rainbow. Cards stay dark for readable text.
+// Each module gets a solid, clearly visible colour (`bg`) so you can tell where you are at a glance.
+// `a`/`b` are accent tints (r g b) for the highlight over it. Cards stay dark so text stays readable.
 const TAB_THEMES = {
-  feed: { a: '168 85 247', b: '236 72 153' },          // purple + pink: the social heartbeat
-  market: { a: '16 185 129', b: '245 158 11' },        // emerald + amber: money and trade
-  umalaya: { a: '244 63 94', b: '217 70 239' },        // rose + magenta: romance
-  directory: { a: '56 189 248', b: '99 102 241' },     // sky + indigo: people
-  messages: { a: '99 102 241', b: '34 211 238' },      // indigo + cyan: conversation
-  events: { a: '249 115 22', b: '217 70 239' },        // orange + fuchsia: party
-  intros: { a: '236 72 153', b: '139 92 246' },        // pink + violet: introductions
-  'lost-found': { a: '20 184 166', b: '234 179 8' },   // teal + gold: found treasure
-  confessions: { a: '124 58 237', b: '67 56 202' },    // deep violet + midnight indigo: secrets
-  hiring: { a: '59 130 246', b: '14 165 233' },        // professional blues
-  'trending-movies': { a: '220 38 38', b: '245 158 11' }, // cinema red + gold
-  support: { a: '45 212 191', b: '56 189 248' },       // calm teal: help
-  notifications: { a: '250 204 21', b: '249 115 22' }, // alert gold
-  profile: { a: '168 85 247', b: '56 189 248' },       // purple + sky: you
-  'member-profile': { a: '168 85 247', b: '56 189 248' },
-  admin: { a: '148 163 184', b: '239 68 68' },         // steel + red: control room
+  feed: { a: '168 85 247', b: '236 72 153', bg: '#1d1250' },          // purple + pink: the social heartbeat
+  market: { a: '16 185 129', b: '245 158 11', bg: '#06372d' },        // emerald + amber: money and trade
+  umalaya: { a: '244 63 94', b: '217 70 239', bg: '#4d122f' },        // rose + magenta: romance
+  directory: { a: '56 189 248', b: '99 102 241', bg: '#0b3252' },     // sky + indigo: people
+  messages: { a: '99 102 241', b: '34 211 238', bg: '#18237a' },      // indigo + cyan: conversation
+  events: { a: '249 115 22', b: '217 70 239', bg: '#532708' },        // orange + fuchsia: party
+  intros: { a: '236 72 153', b: '139 92 246', bg: '#501245' },        // pink + violet: introductions
+  'lost-found': { a: '20 184 166', b: '234 179 8', bg: '#07403d' },   // teal + gold: found treasure
+  confessions: { a: '124 58 237', b: '67 56 202', bg: '#2d1480' },    // deep violet + midnight indigo: secrets
+  hiring: { a: '59 130 246', b: '14 165 233', bg: '#0c2f72' },        // professional blues
+  'trending-movies': { a: '220 38 38', b: '245 158 11', bg: '#520f16' }, // cinema red + gold
+  support: { a: '45 212 191', b: '56 189 248', bg: '#083d40' },       // calm teal: help
+  notifications: { a: '250 204 21', b: '249 115 22', bg: '#443405' }, // alert gold
+  profile: { a: '168 85 247', b: '56 189 248', bg: '#2e1670' },       // purple + sky: you
+  'member-profile': { a: '168 85 247', b: '56 189 248', bg: '#2e1670' },
+  admin: { a: '148 163 184', b: '239 68 68', bg: '#222c3b' },         // steel + red: control room
 };
 const DEFAULT_THEME = TAB_THEMES.feed;
 
@@ -100,6 +100,14 @@ export function AuthPortal() {
     typeof window !== 'undefined' ? getTabFromPath(window.location.pathname) : 'feed'
   );
   const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [latestUpdateAt, setLatestUpdateAt] = useState('');
+  const [seenUpdateAt, setSeenUpdateAt] = useState(() => {
+    try {
+      return window.localStorage.getItem('kyu_updates_seen') || '';
+    } catch {
+      return '';
+    }
+  });
   const [directoryMembers, setDirectoryMembers] = useState([]);
   const [directoryError, setDirectoryError] = useState('');
   const [selectedProfileCode, setSelectedProfileCode] = useState(() => {
@@ -156,6 +164,28 @@ export function AuthPortal() {
     setIntroTargetId(targetId);
     navigateToTab('intros', '/intros');
   }
+
+  // Newest admin announcement, so the bell can show an unread dot.
+  useEffect(() => {
+    if (!supabase || !user) return;
+    supabase
+      .from('campus_announcements')
+      .select('created_at')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .then(({ data }) => setLatestUpdateAt(data?.[0]?.created_at || ''));
+  }, [user, activeTab]);
+
+  function markUpdatesSeen() {
+    if (!latestUpdateAt) return;
+    setSeenUpdateAt(latestUpdateAt);
+    try {
+      window.localStorage.setItem('kyu_updates_seen', latestUpdateAt);
+    } catch {
+      // Unread marker is a convenience only.
+    }
+  }
+  const hasUnreadUpdate = Boolean(latestUpdateAt) && latestUpdateAt !== seenUpdateAt && activeTab !== 'notifications';
 
   useEffect(() => {
     if (!supabase || !user) return;
@@ -415,7 +445,7 @@ export function AuthPortal() {
           aria-hidden="true"
           className="kyu-theme-glow fixed inset-0 pointer-events-none"
           style={{
-            background: `radial-gradient(70% 45% at 12% 0%, rgb(${theme.a} / 0.18), transparent 70%), radial-gradient(60% 45% at 100% 55%, rgb(${theme.b} / 0.08), transparent 70%)`,
+            background: `radial-gradient(80% 40% at 15% 0%, rgb(${theme.a} / 0.30), transparent 70%), radial-gradient(60% 40% at 100% 60%, rgb(${theme.b} / 0.14), transparent 70%), ${theme.bg}`,
           }}
         />
       )}
@@ -477,17 +507,24 @@ export function AuthPortal() {
                     href="/notifications"
                     onClick={(e) => {
                       e.preventDefault();
+                      markUpdatesSeen();
                       navigateToTab('notifications', '/notifications');
                     }}
-                    aria-label="Notifications"
+                    aria-label={hasUnreadUpdate ? 'Notifications, new update' : 'Notifications'}
                     aria-current={activeTab === 'notifications' ? 'page' : undefined}
-                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
+                    className={`relative inline-flex h-11 w-11 items-center justify-center rounded-xl border-2 transition cursor-pointer ${
                       activeTab === 'notifications'
                         ? 'border-transparent bg-gradient-to-r from-purple-600 to-pink-500 text-white shadow'
-                        : 'border-slate-700/80 bg-[#070a18] text-slate-300 hover:text-white hover:border-slate-500'
+                        : 'border-amber-400/70 bg-[#1b1530] text-amber-200 hover:text-white hover:border-amber-300'
                     }`}
                   >
-                    <Bell className="h-4 w-4" />
+                    <Bell className="h-5 w-5" />
+                    {hasUnreadUpdate && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-[#0d1126] bg-pink-500"
+                      />
+                    )}
                   </a>
                 )}
                 <button

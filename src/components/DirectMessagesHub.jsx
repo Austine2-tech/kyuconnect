@@ -7,32 +7,51 @@ const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
 const OTP_API_URL = import.meta.env.DEV
   ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
   : '';
-const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // size of the original photo the member may pick
-// Vercel rejects request bodies over ~4.5 MB and base64 adds a third, so photos are
-// shrunk in the browser to at most this many bytes before upload.
-const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
-const MAX_UPLOAD_DIMENSION = 2400;
+// Photos and videos in normal private chats go straight to private storage (never through the API,
+// which has a small request-size limit). Umalaya chats do not allow photos or videos.
+const DM_MEDIA_BUCKET = 'dm-media';
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const MEDIA_TYPES = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
 
-async function prepareImageForUpload(file) {
-  if (file.size <= MAX_UPLOAD_BYTES && file.type === 'image/jpeg') return file;
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) throw new Error('This photo could not be read. Try a different JPG or PNG.');
-  const scale = Math.min(1, MAX_UPLOAD_DIMENSION / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close?.();
-  for (const quality of [0.88, 0.8, 0.7, 0.6, 0.5]) {
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-    if (blob && blob.size <= MAX_UPLOAD_BYTES) {
-      return new File([blob], 'photo.jpg', { type: 'image/jpeg' });
-    }
-  }
-  throw new Error('This photo is too detailed to send. Try a smaller one.');
+function isVideoPath(path) {
+  return /\.(mp4|webm|mov)$/i.test(path || '');
+}
+
+function DirectMessageMedia({ path }) {
+  const [source, setSource] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    supabase.storage
+      .from(DM_MEDIA_BUCKET)
+      .createSignedUrl(path, 3600)
+      .then(({ data, error: signError }) => {
+        if (!active) return;
+        if (signError || !data?.signedUrl) setError('This attachment could not be loaded.');
+        else setSource(data.signedUrl);
+      });
+    return () => {
+      active = false;
+    };
+  }, [path]);
+
+  if (error) return <p role="alert" className="mt-2 text-xs text-rose-200">{error}</p>;
+  if (!source) return <p className="mt-2 text-xs text-slate-400">Loading attachment...</p>;
+  return isVideoPath(path) ? (
+    <video src={source} controls preload="metadata" playsInline className="mt-2 max-h-72 max-w-full rounded-lg" />
+  ) : (
+    <img src={source} alt="Chat attachment" className="mt-2 max-h-72 max-w-full rounded-lg object-contain" loading="lazy" />
+  );
 }
 
 function PrivateChatImage({ messageId }) {
@@ -195,70 +214,47 @@ export default function DirectMessagesHub({
     }
   }
 
-  async function handleSendImage(file) {
-    if (!supabase || uploadingImage || sending) return;
-    if (file.size > MAX_IMAGE_BYTES) {
-      setError('Photos must be 15 MB or smaller.');
+  async function handleSendMedia(file) {
+    if (!supabase || uploadingImage || sending || context !== 'direct') return;
+    const extension = MEDIA_TYPES[file.type];
+    if (!extension) {
+      setError('Choose a JPG, PNG, WebP or GIF photo, or an MP4, WebM or MOV video.');
       return;
     }
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
-      setError('Choose a JPG or PNG photo.');
+    const isVideo = file.type.startsWith('video/');
+    if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES)) {
+      setError(isVideo ? 'Videos must be 100 MB or smaller.' : 'Photos must be 15 MB or smaller.');
       return;
     }
 
     setUploadingImage(true);
     setError('');
+    let uploadedPath = '';
     try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      const token = sessionData.session?.access_token;
-      if (!token) throw new Error('Sign in again before sending a photo.');
-
-      const uploadFile = await prepareImageForUpload(file);
-      const imageBase64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('The selected photo could not be read.'));
-        reader.onload = () => {
-          if (typeof reader.result !== 'string') {
-            reject(new Error('The selected photo could not be read.'));
-            return;
-          }
-          resolve(reader.result.slice(reader.result.indexOf(',') + 1));
-        };
-        reader.readAsDataURL(uploadFile);
-      });
-
-      const response = await fetch(`${OTP_API_URL}/api/umalaya/upload-image`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          recipientUserCode: partnerCode.trim().toUpperCase(),
-          contentType: uploadFile.type,
-          imageBase64,
-        }),
-      });
-      const rawBody = await response.text();
-      let result = null;
-      try {
-        result = JSON.parse(rawBody);
-      } catch {
-        // The server answered with a web page instead of JSON (API not deployed/reachable, or too large).
-      }
-      if (!result) {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData?.user) throw new Error('Sign in again before sending media.');
+      uploadedPath = `${userData.user.id}/${crypto.randomUUID()}.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from(DM_MEDIA_BUCKET)
+        .upload(uploadedPath, file, { contentType: file.type, cacheControl: '3600', upsert: false });
+      if (uploadError) {
+        uploadedPath = '';
         throw new Error(
-          response.status === 413
-            ? 'This photo is too large to send. Try a smaller one.'
-            : `The photo service is unavailable right now (status ${response.status}). Please try again shortly.`
+          /exceeded|too large|413/i.test(uploadError.message || '')
+            ? 'This file is larger than the storage limit allows. Try a smaller one.'
+            : uploadError.message || 'The file could not be uploaded.'
         );
       }
-      if (!response.ok) throw new Error(result.error || 'The photo could not be sent.');
-
+      const { error: sendError } = await supabase.rpc('send_direct_media_message', {
+        p_recipient_user_code: partnerCode.trim().toUpperCase(),
+        p_media_path: uploadedPath,
+      });
+      if (sendError) throw sendError;
+      uploadedPath = '';
       await loadMessages();
     } catch (uploadError) {
-      setError(uploadError.message || 'The photo could not be sent.');
+      if (uploadedPath) await supabase.storage.from(DM_MEDIA_BUCKET).remove([uploadedPath]);
+      setError(uploadError.message || 'The attachment could not be sent.');
     } finally {
       setUploadingImage(false);
     }
@@ -276,16 +272,17 @@ export default function DirectMessagesHub({
         <p className="mt-1 text-xs text-slate-400">
           {hideIdentity
             ? 'Continue the conversation without displaying member names or IDs. Admins cannot read messages.'
-            : 'Members are identified by anonymous ID. Admins cannot read direct messages.'}
+            : 'Send text, photos and videos. Admins cannot read direct messages.'}
         </p>
       </header>
 
       <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-100">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
         <p>
-          {CONTACT_SHARING_NOTICE} Text is checked before sending. In Umalaya, photos are screened
-          for readable contact details and QR codes; screening failures are denied. OCR can miss
-          small or deliberately obscured text.
+          {CONTACT_SHARING_NOTICE} Text is checked before sending.{' '}
+          {context === 'umalaya'
+            ? 'Photos and videos are not allowed in Umalaya chats.'
+            : 'You can send photos and videos in private messages.'}
         </p>
       </div>
 
@@ -348,7 +345,7 @@ export default function DirectMessagesHub({
                     {hideIdentity ? 'Anonymous conversation' : message.partner_user_code}
                   </span>
                   <span className="mt-1 block truncate text-slate-400">
-                    {message.has_image ? 'Photo attachment' : message.body}
+                    {message.has_image ? 'Attachment' : message.body}
                   </span>
                 </button>
               ))
@@ -386,7 +383,9 @@ export default function DirectMessagesHub({
                         ? 'Member'
                         : message.sender_user_code}
                   </p>
-                  {message.has_image ? (
+                  {message.media_path ? (
+                    <DirectMessageMedia path={message.media_path} />
+                  ) : message.has_image ? (
                     <PrivateChatImage messageId={message.message_id} />
                   ) : (
                     <p className="whitespace-pre-wrap break-words">{message.body}</p>
@@ -408,19 +407,19 @@ export default function DirectMessagesHub({
               placeholder="Write an in-app message (no contact details or handles)..."
               className="min-w-0 flex-1 resize-none rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500 disabled:opacity-50"
             />
-            {context === 'umalaya' && (
+            {context === 'direct' && (
               <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-purple-500/50 px-3 py-2 text-xs font-semibold text-purple-200 hover:bg-purple-900/30 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                 <ImagePlus className="h-4 w-4" />
-                <span className="sr-only">Send a screened photo</span>
+                <span className="sr-only">Send a photo or video</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png"
+                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                   className="sr-only"
                   disabled={!partnerCode || sending || uploadingImage}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = '';
-                    if (file) handleSendImage(file);
+                    if (file) handleSendMedia(file);
                   }}
                 />
               </label>
@@ -431,7 +430,7 @@ export default function DirectMessagesHub({
               className="inline-flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              {uploadingImage ? 'Screening photo' : sending ? 'Sending' : 'Send'}
+              {uploadingImage ? 'Uploading' : sending ? 'Sending' : 'Send'}
             </button>
           </form>
         </div>

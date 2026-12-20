@@ -126,7 +126,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
 
   async function sendContactExchangePayment(requestId) {
     if (!paymentPhone.trim()) {
-      setFeedback({ type: 'error', text: 'Enter the M-Pesa number that should receive the KES 300 payment prompt.' });
+      setFeedback({ type: 'error', text: 'Enter the M-Pesa number that should receive the KES 100 payment prompt.' });
       return;
     }
     setSubmitting(true);
@@ -224,7 +224,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
           <h1 className="font-semibold">Umalaya Contact Exchange</h1>
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          After both members agree to meet, request an admin-assisted contact exchange for KES 300.
+          After both members agree to meet, request an admin-assisted contact exchange for KES 100.
           A verified payment is required before admin review. Contact details remain hidden from
           members; only an admin can view saved profile numbers to coordinate an approved exchange.
         </p>
@@ -277,7 +277,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
           />
         </label>
         <label className="block text-xs text-slate-300">
-          M-Pesa number for the KES 300 prompt
+          M-Pesa number for the KES 100 prompt
           <input
             required
             type="tel"
@@ -297,7 +297,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
           disabled={submitting || Boolean(watchingReference)}
           className="rounded-lg bg-gradient-to-r from-purple-600 to-pink-500 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
         >
-          {submitting ? 'Submitting...' : 'Request Contact Exchange · KES 300'}
+          {submitting ? 'Submitting...' : 'Request Contact Exchange · KES 100'}
         </button>
       </form>
 
@@ -339,7 +339,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
                 )}
                 {request.status === 'pending_payment' && isRequester && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 p-2.5">
-                    <span className="text-[11px] text-amber-200">KES 300 payment required before admin review.</span>
+                    <span className="text-[11px] text-amber-200">KES 100 payment required before admin review.</span>
                     <button
                       type="button"
                       disabled={submitting || Boolean(watchingReference)}

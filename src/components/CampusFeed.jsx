@@ -31,7 +31,7 @@ const FEED_CATEGORIES = [
 ];
 const FEED_MEDIA_BUCKET = 'feed-media';
 const MAX_FEED_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_FEED_VIDEO_BYTES = 50 * 1024 * 1024; // Supabase free plan caps every file at 50 MB
+const MAX_FEED_VIDEO_BYTES = 100 * 1024 * 1024; // The project Storage limit must also allow 100 MB (Supabase Pro)
 const FEED_MEDIA_TYPES = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -97,10 +97,13 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
   const hasScrolledToPostRef = useRef('');
   const viewedPostIdsRef = useRef(new Set());
   const pendingViewIdsRef = useRef(new Set());
+  const hasLoadedFeedRef = useRef(false);
 
   const loadFeed = useCallback(async () => {
     if (!supabase || !user) return;
-    setLoading(true);
+    // Only show the full-page spinner on the very first load. Later refreshes (after a comment,
+    // reaction or delete) update the list in place so the page does not jump back to the top.
+    if (!hasLoadedFeedRef.current) setLoading(true);
     setActionError('');
 
     const [
@@ -209,6 +212,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       }
     }
     setProfilesMap(map);
+    hasLoadedFeedRef.current = true;
     setLoading(false);
   }, [user]);
 
@@ -267,7 +271,13 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
         const { error: uploadError } = await supabase.storage
           .from(FEED_MEDIA_BUCKET)
           .upload(mediaPath, mediaFile, { contentType: mediaFile.type, upsert: false });
-        if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`);
+        if (uploadError) {
+          throw new Error(
+            /exceeded|too large|413/i.test(uploadError.message || '')
+              ? 'This file is larger than the storage limit currently allows. Try a smaller or shorter video.'
+              : `Upload failed: ${uploadError.message}`
+          );
+        }
       }
 
       const { error } = await supabase.from('posts').insert({
@@ -705,7 +715,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
               onClick={() => mediaInputRef.current?.click()}
               disabled={posting}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-purple-200 hover:border-purple-500 disabled:opacity-50 cursor-pointer"
-              title="Photos up to 10 MB, videos up to 50 MB"
+              title="Photos up to 10 MB, videos up to 100 MB"
             >
               <ImagePlus className="h-3.5 w-3.5" />
               Photo / Video

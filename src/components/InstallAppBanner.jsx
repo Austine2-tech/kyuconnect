@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Download, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 const APK_URL =
   'https://github.com/Austine2-tech/kyuconnect/releases/latest/download/app-debug.apk';
-const DISMISS_KEY = 'kyu-install-banner-dismissed-at';
-const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+// "Not now" hides the prompt until the next page load or login, so it keeps coming back.
 
 function shouldShowBanner() {
   if (typeof window === 'undefined') return false;
@@ -13,27 +13,20 @@ function shouldShowBanner() {
   const insideApp = Boolean(window.Capacitor?.isNativePlatform?.());
   const standalone = window.matchMedia?.('(display-mode: standalone)')?.matches;
   if (!isAndroid || insideApp || standalone) return false;
-  try {
-    const dismissedAt = Number(window.localStorage.getItem(DISMISS_KEY) || 0);
-    if (dismissedAt && Date.now() - dismissedAt < SNOOZE_MS) return false;
-  } catch {
-    // Storage can be blocked (private mode); just show the banner.
-  }
   return true;
 }
 
 export default function InstallAppBanner() {
-  const [visible, setVisible] = useState(shouldShowBanner);
+  const { user } = useAuth();
+  const userId = user?.id || '';
+  const [dismissedFor, setDismissedFor] = useState('');
+  // Offer the app whenever someone is signed in, and again after every new login.
+  const eligible = useMemo(() => (userId ? shouldShowBanner() : false), [userId]);
 
-  if (!visible) return null;
+  if (!eligible || dismissedFor === userId) return null;
 
   function dismiss() {
-    try {
-      window.localStorage.setItem(DISMISS_KEY, String(Date.now()));
-    } catch {
-      // Ignore storage failures.
-    }
-    setVisible(false);
+    setDismissedFor(userId);
   }
 
   return (
