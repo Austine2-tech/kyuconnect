@@ -34,6 +34,28 @@ import PublicProfileView from './components/PublicProfileView';
 import DirectMessagesHub from './components/DirectMessagesHub';
 import NotificationCenter from './components/NotificationCenter';
 
+// Each module gets its own mood: two glow colours (r g b) behind the content.
+// Content cards keep their dark backgrounds, so text stays readable on every theme.
+const TAB_THEMES = {
+  feed: { a: '168 85 247', b: '236 72 153' },          // purple + pink: the social heartbeat
+  market: { a: '16 185 129', b: '245 158 11' },        // emerald + amber: money and trade
+  umalaya: { a: '244 63 94', b: '217 70 239' },        // rose + magenta: romance
+  directory: { a: '56 189 248', b: '99 102 241' },     // sky + indigo: people
+  messages: { a: '99 102 241', b: '34 211 238' },      // indigo + cyan: conversation
+  events: { a: '249 115 22', b: '217 70 239' },        // orange + fuchsia: party
+  intros: { a: '236 72 153', b: '139 92 246' },        // pink + violet: introductions
+  'lost-found': { a: '20 184 166', b: '234 179 8' },   // teal + gold: found treasure
+  confessions: { a: '124 58 237', b: '67 56 202' },    // deep violet + midnight indigo: secrets
+  hiring: { a: '59 130 246', b: '14 165 233' },        // professional blues
+  'trending-movies': { a: '220 38 38', b: '245 158 11' }, // cinema red + gold
+  support: { a: '45 212 191', b: '56 189 248' },       // calm teal: help
+  notifications: { a: '250 204 21', b: '249 115 22' }, // alert gold
+  profile: { a: '168 85 247', b: '56 189 248' },       // purple + sky: you
+  'member-profile': { a: '168 85 247', b: '56 189 248' },
+  admin: { a: '148 163 184', b: '239 68 68' },         // steel + red: control room
+};
+const DEFAULT_THEME = TAB_THEMES.feed;
+
 const PATH_TO_TAB = {
   '/': 'feed',
   '/feed': 'feed',
@@ -341,6 +363,7 @@ export function AuthPortal() {
   }
 
   const showActiveSession = Boolean(user) && !isPasswordRecovery && authView !== 'set-password';
+  const theme = TAB_THEMES[activeTab] || DEFAULT_THEME;
 
   // Pinned in the bottom bar (Home, Market, Umalaya, Profile) and the top bell (Notifications),
   // so they are left out of the Dashboard menu. To swap the 3rd bottom tab, change 'umalaya' below.
@@ -386,11 +409,21 @@ export function AuthPortal() {
         />
       )}
       <div className="fixed inset-0 bg-gradient-to-b from-[#060813]/80 via-[#060813]/85 to-[#060813] pointer-events-none" />
+      {showActiveSession && (
+        <div
+          key={activeTab}
+          aria-hidden="true"
+          className="kyu-theme-glow fixed inset-0 pointer-events-none"
+          style={{
+            background: `radial-gradient(70% 45% at 12% 0%, rgb(${theme.a} / 0.40), transparent 70%), radial-gradient(60% 45% at 100% 55%, rgb(${theme.b} / 0.30), transparent 70%), radial-gradient(70% 40% at 20% 100%, rgb(${theme.a} / 0.20), transparent 70%)`,
+          }}
+        />
+      )}
 
       <div
         className={`relative z-10 w-full ${
           showActiveSession
-            ? 'min-h-screen overflow-visible bg-[#060813]/95'
+            ? 'min-h-screen overflow-visible bg-transparent'
             : 'overflow-hidden max-w-xl rounded-2xl border border-purple-500/30 bg-[#0d1126]/95 backdrop-blur-md shadow-2xl'
         }`}
       >
@@ -669,11 +702,15 @@ export function AuthPortal() {
                           navigateToTab(id, path);
                         }}
                         aria-current={active ? 'page' : undefined}
+                        style={active ? { color: `rgb(${(TAB_THEMES[id] || DEFAULT_THEME).a})` } : undefined}
                         className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold transition cursor-pointer ${
-                          active ? 'text-pink-400' : 'text-slate-400 hover:text-white'
+                          active ? '' : 'text-slate-400 hover:text-white'
                         }`}
                       >
-                        <Icon className={`h-5 w-5 ${active ? 'drop-shadow-[0_0_6px_rgba(244,114,182,0.6)]' : ''}`} />
+                        <Icon
+                          className="h-5 w-5"
+                          style={active ? { filter: `drop-shadow(0 0 6px rgb(${(TAB_THEMES[id] || DEFAULT_THEME).a} / 0.7))` } : undefined}
+                        />
                         {label}
                       </a>
                     );
