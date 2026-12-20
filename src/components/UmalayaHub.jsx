@@ -91,6 +91,18 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
       });
       return;
     }
+    if (bio.trim().length < 5) {
+      setFeedback({ type: 'error', text: 'Your bio is too short. Please write at least 5 characters.' });
+      return;
+    }
+    if (bio.trim().length > 300) {
+      setFeedback({ type: 'error', text: 'Your bio is too long. Please keep it to 300 characters or fewer.' });
+      return;
+    }
+    if (location.trim().length < 2) {
+      setFeedback({ type: 'error', text: 'Please enter a location with at least 2 characters.' });
+      return;
+    }
 
     setSavingListing(true);
     try {
@@ -417,6 +429,13 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
               placeholder="Describe your vibe, availability, and what kind of partner you're looking for..."
               className="w-full rounded-xl bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none resize-none"
             />
+            <p
+              className={`mt-1 text-right text-[11px] ${
+                bio.trim().length > 0 && bio.trim().length < 5 ? 'text-amber-300' : 'text-slate-500'
+              }`}
+            >
+              {bio.trim().length}/300 (minimum 5)
+            </p>
           </div>
 
           <button
