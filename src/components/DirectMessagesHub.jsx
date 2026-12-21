@@ -407,16 +407,22 @@ export default function DirectMessagesHub({
   const composerDisabled = !partnerCode || isBlocked || sending || uploadingImage;
 
   return (
-    <section className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-slate-800 bg-[#111b21]">
+    <section className="mx-auto w-full min-w-0 max-w-4xl overflow-hidden rounded-2xl border border-slate-800 bg-[#111b21]">
       {error && (
         <p role="alert" className="flex items-center gap-2 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
           <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
         </p>
       )}
-      <div className="grid h-[calc(100dvh-14rem)] min-h-[28rem] md:grid-cols-[minmax(14rem,0.9fr)_minmax(0,1.6fr)]">
+      <div
+        className={`grid w-full min-w-0 grid-cols-1 md:grid-cols-[minmax(14rem,0.9fr)_minmax(0,1.6fr)] ${
+          context === 'umalaya'
+            ? 'h-[min(34rem,calc(100dvh-22rem))] min-h-[22rem]'
+            : 'h-[calc(100dvh-14rem)] min-h-[28rem]'
+        }`}
+      >
         {/* Conversation list */}
-        <aside className={`${chatOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-r border-slate-800 bg-[#111b21]`}>
+        <aside className={`${chatOpen ? 'hidden md:flex' : 'flex'} min-h-0 min-w-0 flex-col border-r border-slate-800 bg-[#111b21]`}>
           <div className="flex items-center gap-2 bg-[#202c33] px-4 py-3">
             <MessageCircle className="h-5 w-5 text-emerald-400" />
             <h1 className="flex-1 text-base font-semibold text-white">
@@ -545,7 +551,7 @@ export default function DirectMessagesHub({
         </aside>
 
         {/* Chat pane */}
-        <div className={`${chatOpen ? 'flex' : 'hidden md:flex'} min-h-0 flex-col bg-[#0b141a]`}>
+        <div className={`${chatOpen ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col bg-[#0b141a]`}>
           {!chatOpen ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
               <MessageCircle className="h-12 w-12 text-slate-700" />
@@ -585,7 +591,7 @@ export default function DirectMessagesHub({
                 <button
                   type="button"
                   onClick={handleToggleBlock}
-                  className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 px-3 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-950/40"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-500/40 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-950/40"
                 >
                   <Ban className="h-3 w-3" aria-hidden="true" />
                   {isBlocked ? 'Unblock' : 'Block'}
