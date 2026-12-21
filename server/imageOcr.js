@@ -49,28 +49,6 @@ export function isImageOcrReady() {
   return workerReady;
 }
 
-// Posters only need a safe, re-encoded JPEG: no text or QR screening.
-export async function sanitizeImage(buffer) {
-  let sanitizedImage;
-  try {
-    const sharp = await loadSharp();
-    const metadata = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).metadata();
-    if (!['jpeg', 'png'].includes(metadata.format)) {
-      throw new InvalidImageError('Use a JPG or PNG image.');
-    }
-    sanitizedImage = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS })
-      .rotate()
-      .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
-      .flatten({ background: '#ffffff' })
-      .jpeg({ quality: 85 })
-      .toBuffer();
-  } catch (error) {
-    if (error instanceof InvalidImageError) throw error;
-    throw new InvalidImageError('The poster image could not be read. Try a different JPG or PNG.');
-  }
-  return { sanitizedImage, contentType: 'image/jpeg' };
-}
-
 export async function inspectImage(buffer) {
   let metadata;
   try {

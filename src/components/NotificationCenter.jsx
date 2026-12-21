@@ -12,6 +12,17 @@ export default function NotificationCenter() {
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [alertPermission, setAlertPermission] = useState(() =>
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  );
+
+  async function enableAlerts() {
+    try {
+      setAlertPermission(await Notification.requestPermission());
+    } catch {
+      setAlertPermission('denied');
+    }
+  }
 
   const loadAnnouncements = useCallback(async () => {
     if (!supabase) {
@@ -77,6 +88,18 @@ export default function NotificationCenter() {
         <p className="mt-2 text-xs text-slate-400">
           Campus-wide updates published by administrators.
         </p>
+        {alertPermission === 'default' && (
+          <button
+            type="button"
+            onClick={enableAlerts}
+            className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-400/60 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-950/30"
+          >
+            <Bell className="h-3.5 w-3.5" /> Turn on alerts for new updates
+          </button>
+        )}
+        {alertPermission === 'granted' && (
+          <p className="mt-3 text-[11px] text-emerald-300">Alerts are on while KYU CONNECT is open.</p>
+        )}
       </header>
 
       {feedback && (

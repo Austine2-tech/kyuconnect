@@ -8,6 +8,7 @@ export default function PublicProfileView({
   onMessage,
 }) {
   const [member, setMember] = useState(null);
+  const [fullName, setFullName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingFollow, setSavingFollow] = useState(false);
@@ -25,6 +26,14 @@ export default function PublicProfileView({
         if (!active) return;
         const result = Array.isArray(data) ? data[0] : data;
         setMember(result || null);
+        if (result?.user_code) {
+          const { data: nameRow } = await supabase
+            .from('profiles')
+            .select('full_name')
+            .eq('user_code', result.user_code)
+            .maybeSingle();
+          if (active) setFullName(nameRow?.full_name || '');
+        }
         if (!result) setError('This member profile could not be found.');
         if (result?.avatar_url) {
           if (result.avatar_url.startsWith('http')) {
@@ -99,14 +108,14 @@ export default function PublicProfileView({
           <div className="flex items-center gap-3">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126]">
               {avatarUrl ? (
-                <img src={avatarUrl} alt={`${member.user_code} profile`} className="h-full w-full object-cover" />
+                <img src={avatarUrl} alt={`${fullName || member.user_code} profile`} className="h-full w-full object-cover" />
               ) : (
                 <UserRound className="h-7 w-7 text-slate-500" aria-hidden="true" />
               )}
             </div>
             <div>
               <p className="text-xs uppercase tracking-wider text-slate-400">Campus member</p>
-              <h1 className="mt-1 text-xl font-bold text-white">{member.user_code}</h1>
+              <h1 className="mt-1 text-xl font-bold text-white">{fullName || member.user_code}</h1>
             </div>
           </div>
           {member.is_admin && (

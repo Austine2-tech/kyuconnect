@@ -5,7 +5,7 @@ A campus community, social discovery, and admin-assisted introduction platform f
 ## Key Features
 
 - **Email OTP Authentication:** Members can sign up with a valid email address and verify it using a six-digit code sent through Nodemailer and SMTP. Accounts support `student` and `admin` roles.
-- **Campus Modules:** Lost & Found with admin-coordinated collection and item photos, anonymous confessions, an admin-reviewed hiring board, and trending movie uploads.
+- **Campus Modules:** Lost & Found with admin-coordinated collection and item photos, anonymous confessions, an admin-reviewed hiring board.
 - **Student Profiles & Searchable Directory:** School/faculty, course, year of study, interests, bio, searchable campus members, member-visible profile photos, and follow controls.
 - **Campus Announcements:** Administrators can publish updates for all members in the notification center.
 - **Admin-Assisted Introductions:** Paylor STK Push checkout for the KES 100 introduction fee, followed by admin-assisted coordination and contact reveal after approval.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ImagePlus, MessageCircle, Send, ShieldAlert } from 'lucide-react';
+import { AlertCircle, Ban, Check, CheckCheck, ImagePlus, MessageCircle, Send, ShieldAlert, UserRound } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE } from '../lib/contactSafety';
 
@@ -24,6 +24,38 @@ const MEDIA_TYPES = {
 
 function isVideoPath(path) {
   return /\.(mp4|webm|mov)$/i.test(path || '');
+}
+
+function PartnerAvatar({ path, name, size = 'h-8 w-8' }) {
+  const [source, setSource] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!path) return undefined;
+    if (/^https?:\/\//i.test(path)) {
+      Promise.resolve().then(() => active && setSource(path));
+    } else {
+      supabase.storage
+        .from('profile-photos')
+        .createSignedUrl(path, 3600)
+        .then(({ data }) => {
+          if (active) setSource(data?.signedUrl || '');
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [path]);
+
+  return (
+    <span className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126]`}>
+      {source && path ? (
+        <img src={source} alt={name ? `${name} profile` : 'Member profile'} className="h-full w-full object-cover" />
+      ) : (
+        <UserRound className="h-4 w-4 text-slate-500" aria-hidden="true" />
+      )}
+    </span>
+  );
 }
 
 function DirectMessageMedia({ path }) {
@@ -122,6 +154,7 @@ export default function DirectMessagesHub({
   const [sending, setSending] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
+  const [blocks, setBlocks] = useState([]);
 
   const fetchMessages = useCallback(async () => {
     if (!supabase) throw new Error('Messaging is unavailable because Supabase is not configured.');
@@ -171,17 +204,74 @@ export default function DirectMessagesHub({
   const conversations = useMemo(() => {
     const latestByPartner = new Map();
     for (const message of messages) {
-      if (!latestByPartner.has(message.partner_user_code)) {
-        latestByPartner.set(message.partner_user_code, message);
+      const entry = latestByPartner.get(message.partner_user_code);
+      if (!entry) {
+        latestByPartner.set(message.partner_user_code, {
+          ...message,
+          unread: !message.is_mine && !message.read_at ? 1 : 0,
+        });
+      } else if (!message.is_mine && !message.read_at) {
+        entry.unread += 1;
       }
     }
     return Array.from(latestByPartner.values());
   }, [messages]);
 
+  const partnerInfo = useMemo(
+    () => messages.find((message) => message.partner_user_code === partnerCode) || null,
+    [messages, partnerCode]
+  );
+  const partnerLabel = partnerInfo?.partner_full_name || partnerCode;
+  const isBlocked = blocks.some((block) => block.partner_code === partnerCode);
+
   const activeThread = useMemo(
     () => messages.filter((message) => message.partner_user_code === partnerCode).slice().reverse(),
     [messages, partnerCode]
   );
+
+  const loadBlocks = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase.rpc('get_my_blocks', { p_context: context });
+    setBlocks(data || []);
+  }, [context]);
+
+  useEffect(() => {
+    Promise.resolve().then(loadBlocks);
+  }, [loadBlocks]);
+
+  // Opening a conversation marks the other person's messages as read (they see "Seen").
+  const unreadInOpenThread = messages.some(
+    (message) => message.partner_user_code === partnerCode && !message.is_mine && !message.read_at
+  );
+  useEffect(() => {
+    if (!supabase || !partnerCode || !unreadInOpenThread) return;
+    supabase
+      .rpc('mark_messages_read', { p_partner_code: partnerCode, p_context: context })
+      .then(() => loadMessages());
+  }, [partnerCode, unreadInOpenThread, context, loadMessages]);
+
+  // Pick up new messages and "Seen" updates without a refresh.
+  useEffect(() => {
+    const timer = window.setInterval(() => loadMessages(), 15000);
+    return () => window.clearInterval(timer);
+  }, [loadMessages]);
+
+  async function handleToggleBlock() {
+    if (!supabase || !partnerCode) return;
+    const action = isBlocked ? 'unblock_member' : 'block_member';
+    if (!isBlocked && !window.confirm('Block this member? You will not see or receive each other\'s messages.')) {
+      return;
+    }
+    const { error: blockError } = await supabase.rpc(action, {
+      p_partner_code: partnerCode,
+      p_context: context,
+    });
+    if (blockError) {
+      setError(blockError.message || 'Could not update the block.');
+      return;
+    }
+    await Promise.all([loadBlocks(), loadMessages()]);
+  }
 
   async function handleSendMessage(event) {
     event.preventDefault();
@@ -298,7 +388,7 @@ export default function DirectMessagesHub({
           {!hideIdentity && (
             <>
               <label htmlFor="message-partner-code" className="block text-xs font-medium text-slate-300">
-                Start a chat by anonymous ID
+                Start a chat by member ID
               </label>
               <form
                 onSubmit={(event) => {
@@ -341,28 +431,83 @@ export default function DirectMessagesHub({
                       : 'text-slate-300 hover:bg-[#151a31]'
                   }`}
                 >
-                  <span className="block font-semibold">
-                    {hideIdentity ? 'Anonymous conversation' : message.partner_user_code}
-                  </span>
-                  <span className="mt-1 block truncate text-slate-400">
-                    {message.has_image ? 'Attachment' : message.body}
+                  <span className="flex items-center gap-2">
+                    {!hideIdentity && (
+                      <PartnerAvatar path={message.partner_avatar_url} name={message.partner_full_name} />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">
+                        {hideIdentity
+                          ? `Anonymous · ${message.partner_user_code}`
+                          : message.partner_full_name || message.partner_user_code}
+                      </span>
+                      <span className="mt-0.5 block truncate text-slate-400">
+                        {message.has_image ? 'Attachment' : message.body}
+                      </span>
+                    </span>
+                    {message.unread > 0 && (
+                      <span
+                        aria-label={`${message.unread} unread`}
+                        className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                      >
+                        {message.unread}
+                      </span>
+                    )}
                   </span>
                 </button>
               ))
             )}
           </div>
+
+          {blocks.length > 0 && (
+            <div className="rounded-lg border border-slate-800 p-2 text-xs">
+              <p className="mb-1 font-semibold text-slate-300">Blocked members</p>
+              {blocks.map((block) => (
+                <div key={block.partner_code} className="flex items-center justify-between gap-2 py-1 text-slate-400">
+                  <span className="truncate">{block.partner_name || block.partner_code}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await supabase.rpc('unblock_member', { p_partner_code: block.partner_code, p_context: context });
+                      await Promise.all([loadBlocks(), loadMessages()]);
+                    }}
+                    className="rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-200 hover:border-purple-500/60"
+                  >
+                    Unblock
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </aside>
 
         <div className="flex min-h-72 flex-col rounded-lg border border-slate-800">
-          <div className="border-b border-slate-800 px-3 py-2 text-xs font-semibold text-purple-200">
-            {hideIdentity
-              ? 'Anonymous conversation'
-              : partnerCode || 'Choose a member ID to chat'}
+          <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-2 text-xs font-semibold text-purple-200">
+            {!hideIdentity && partnerCode && (
+              <PartnerAvatar path={partnerInfo?.partner_avatar_url} name={partnerInfo?.partner_full_name} />
+            )}
+            <span className="min-w-0 flex-1 truncate">
+              {hideIdentity
+                ? partnerCode
+                  ? `Anonymous · ${partnerCode}`
+                  : 'Anonymous conversation'
+                : partnerLabel || 'Choose a member to chat'}
+            </span>
+            {partnerCode && (
+              <button
+                type="button"
+                onClick={handleToggleBlock}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-950/40"
+              >
+                <Ban className="h-3 w-3" aria-hidden="true" />
+                {isBlocked ? 'Unblock' : 'Block'}
+              </button>
+            )}
           </div>
           <div className="flex-1 space-y-2 overflow-y-auto p-3">
             {!partnerCode ? (
               <p className="py-8 text-center text-xs text-slate-500">
-                Open a conversation from a member profile or enter their anonymous ID.
+                Open a conversation from a member profile, or enter their member ID.
               </p>
             ) : activeThread.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-500">No messages in this conversation yet.</p>
@@ -380,8 +525,8 @@ export default function DirectMessagesHub({
                     {message.is_mine
                       ? 'You'
                       : hideIdentity
-                        ? 'Member'
-                        : message.sender_user_code}
+                        ? 'Anonymous member'
+                        : message.sender_full_name || message.sender_user_code}
                   </p>
                   {message.media_path ? (
                     <DirectMessageMedia path={message.media_path} />
@@ -390,8 +535,18 @@ export default function DirectMessagesHub({
                   ) : (
                     <p className="whitespace-pre-wrap break-words">{message.body}</p>
                   )}
-                  <p className="mt-1 text-right text-[10px] text-slate-500">
+                  <p className="mt-1 flex items-center justify-end gap-1 text-[10px] text-slate-500">
                     {new Date(message.created_at).toLocaleString()}
+                    {message.is_mine &&
+                      (message.read_at ? (
+                        <span className="inline-flex items-center gap-0.5 text-sky-300">
+                          <CheckCheck className="h-3 w-3" aria-hidden="true" /> Seen
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-0.5">
+                          <Check className="h-3 w-3" aria-hidden="true" /> Sent
+                        </span>
+                      ))}
                   </p>
                 </div>
               ))
@@ -403,7 +558,7 @@ export default function DirectMessagesHub({
               onChange={(event) => setDraft(event.target.value)}
               maxLength={2000}
               rows={2}
-              disabled={!partnerCode || sending || uploadingImage}
+              disabled={!partnerCode || isBlocked || sending || uploadingImage}
               placeholder="Write an in-app message (no contact details or handles)..."
               className="min-w-0 flex-1 resize-none rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500 disabled:opacity-50"
             />
@@ -415,7 +570,7 @@ export default function DirectMessagesHub({
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                   className="sr-only"
-                  disabled={!partnerCode || sending || uploadingImage}
+                  disabled={!partnerCode || isBlocked || sending || uploadingImage}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = '';
@@ -426,7 +581,7 @@ export default function DirectMessagesHub({
             )}
             <button
               type="submit"
-              disabled={!partnerCode || !draft.trim() || sending || uploadingImage}
+              disabled={!partnerCode || isBlocked || !draft.trim() || sending || uploadingImage}
               className="inline-flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
