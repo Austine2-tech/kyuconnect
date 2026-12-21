@@ -8,6 +8,7 @@ import {
   ImagePlus,
   UserRound,
 } from 'lucide-react';
+import { uploadToImageKit, ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
@@ -75,6 +76,10 @@ export default function ProfileSetup({ onSaved }) {
       }
 
       try {
+        if (/^https?:\/\//i.test(profile.avatar_url) && !profile.avatar_url.includes('/storage/v1/object/public/campus-media/')) {
+          if (active) setAvatarSignedUrl(ikImage(profile.avatar_url, 400));
+          return;
+        }
         const { bucket, path } = getStoredAvatarLocation(profile.avatar_url);
         const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 3600);
         if (error) throw error;
@@ -139,7 +144,10 @@ export default function ProfileSetup({ onSaved }) {
         return;
       }
 
-      if (avatarFile) {
+      const ikAvatarUrl = avatarFile ? await uploadToImageKit(avatarFile, 'avatars') : null;
+      if (ikAvatarUrl) {
+        uploadedAvatarPath = ikAvatarUrl;
+      } else if (avatarFile) {
         const extensionByType = {
           'image/jpeg': 'jpg',
           'image/png': 'png',
@@ -187,7 +195,7 @@ export default function ProfileSetup({ onSaved }) {
         const previousAvatar = profile?.avatar_url;
         const savedAvatarPath = uploadedAvatarPath;
         uploadedAvatarPath = '';
-        if (previousAvatar) {
+        if (previousAvatar && !/^https?:\/\/ik\.imagekit\.io\//.test(previousAvatar)) {
           try {
             const oldLocation = getStoredAvatarLocation(previousAvatar);
             if (
@@ -216,7 +224,7 @@ export default function ProfileSetup({ onSaved }) {
       });
       if (onSaved) onSaved();
     } catch (error) {
-      if (uploadedAvatarPath) {
+      if (uploadedAvatarPath && !/^https?:\/\//.test(uploadedAvatarPath)) {
         try {
           const { error: cleanupError } = await supabase.storage
             .from('profile-photos')

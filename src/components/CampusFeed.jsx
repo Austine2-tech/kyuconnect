@@ -19,6 +19,7 @@ import {
   ImagePlus,
   X,
 } from 'lucide-react';
+import { uploadToImageKit, ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
@@ -296,7 +297,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
     (profilesData || []).forEach((p) => {
       map[p.id] = {
         ...p,
-        avatar_display_url: p.avatar_url?.startsWith('http') ? p.avatar_url : '',
+        avatar_display_url: p.avatar_url?.startsWith('http') ? ikImage(p.avatar_url, 120) : '',
       };
     });
 
@@ -369,7 +370,12 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       }
 
       let mediaPath = null;
-      if (mediaFile) {
+      const ikFeedUrl = mediaFile && mediaFile.type.startsWith('image/')
+        ? await uploadToImageKit(mediaFile, 'feed')
+        : null;
+      if (ikFeedUrl) {
+        mediaPath = ikFeedUrl;
+      } else if (mediaFile) {
         const extension = FEED_MEDIA_TYPES[mediaFile.type];
         mediaPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
         const { error: uploadError } = await supabase.storage
@@ -391,7 +397,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
         category,
       });
       if (error) {
-        if (mediaPath) await supabase.storage.from(FEED_MEDIA_BUCKET).remove([mediaPath]);
+        if (mediaPath && !ikFeedUrl) await supabase.storage.from(FEED_MEDIA_BUCKET).remove([mediaPath]);
         throw error;
       }
 
@@ -555,7 +561,9 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       }
 
       if (post.image_url && !/^https?:\/\//i.test(post.image_url)) {
-        await supabase.storage.from(FEED_MEDIA_BUCKET).remove([post.image_url]);
+        if (!/^https?:\/\//i.test(post.image_url)) {
+          await supabase.storage.from(FEED_MEDIA_BUCKET).remove([post.image_url]);
+        }
       }
       setPosts((prev) => prev.filter((item) => item.id !== postId));
       setReactions((prev) => prev.filter((item) => item.post_id !== postId));
@@ -966,7 +974,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                       />
                     ) : (
                       <img
-                        src={mediaUrls[post.image_url] || post.image_url}
+                        src={ikImage(mediaUrls[post.image_url] || post.image_url, 900)}
                         alt="Post attachment"
                         loading="lazy"
                         className="max-h-[28rem] w-full object-contain"
