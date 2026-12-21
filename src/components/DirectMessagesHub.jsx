@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Ban, Check, CheckCheck, ImagePlus, MessageCircle, Send, ShieldAlert, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, ArrowLeft, Ban, Check, CheckCheck, MessageCircle, Paperclip, Plus, Send, ShieldAlert, UserRound } from 'lucide-react';
 import { ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE } from '../lib/contactSafety';
@@ -157,6 +157,9 @@ export default function DirectMessagesHub({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
   const [blocks, setBlocks] = useState([]);
+  const [openMenuId, setOpenMenuId] = useState('');
+  const [showNewChat, setShowNewChat] = useState(false);
+  const threadEndRef = useRef(null);
 
   const fetchMessages = useCallback(async () => {
     if (!supabase) throw new Error('Messaging is unavailable because Supabase is not configured.');
@@ -291,7 +294,7 @@ export default function DirectMessagesHub({
       });
       if (deleteError) throw deleteError;
       if (forEveryone && typeof data === 'string' && data) {
-        await supabase.storage.from('dm-media').remove([data]);
+        await supabase.storage.from(DM_MEDIA_BUCKET).remove([data]);
       }
       await loadMessages();
     } catch (deleteError) {
@@ -376,71 +379,94 @@ export default function DirectMessagesHub({
     }
   }
 
+  const threadLength = activeThread.length;
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ block: 'end' });
+  }, [threadLength, partnerCode]);
+
+  const displayName = (message) =>
+    hideIdentity ? `Anonymous · ${message.partner_user_code}` : message.partner_full_name || message.partner_user_code;
+  const formatClock = (value) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const formatListTime = (value) => {
+    const date = new Date(value);
+    const today = new Date();
+    if (date.toDateString() === today.toDateString()) return formatClock(value);
+    const yesterday = new Date(today.getTime() - 86400000);
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    return date.toLocaleDateString([], { day: '2-digit', month: 'short' });
+  };
+  const dayLabel = (value) => {
+    const date = new Date(value);
+    const today = new Date();
+    if (date.toDateString() === today.toDateString()) return 'Today';
+    if (date.toDateString() === new Date(today.getTime() - 86400000).toDateString()) return 'Yesterday';
+    return date.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+
+  const chatOpen = Boolean(partnerCode);
+  const composerDisabled = !partnerCode || isBlocked || sending || uploadingImage;
+
   return (
-    <section className="mx-auto max-w-3xl space-y-4 rounded-2xl border border-slate-800 bg-[#070a18] p-4 sm:p-5">
-      <header>
-        <div className="flex items-center gap-2">
-          <MessageCircle className="h-5 w-5 text-purple-300" />
-          <h1 className="text-lg font-bold text-white">
-            {hideIdentity ? 'Anonymous Umalaya Chat' : 'Private Messages'}
-          </h1>
-        </div>
-        <p className="mt-1 text-xs text-slate-400">
-          {hideIdentity
-            ? 'Continue the conversation without displaying member names or IDs. Admins cannot read messages.'
-            : 'Send text, photos and videos. Admins cannot read direct messages.'}
-        </p>
-      </header>
-
-      <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-100">
-        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-        <p>
-          {context === 'umalaya'
-            ? `${CONTACT_SHARING_NOTICE} Photos and videos are not allowed in Umalaya chats.`
-            : 'Private messages: you can share phone numbers, social handles, photos and videos. Only share with people you trust.'}
-        </p>
-      </div>
-
+    <section className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-slate-800 bg-[#111b21]">
       {error && (
-        <p role="alert" className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">
+        <p role="alert" className="flex items-center gap-2 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
           <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
         </p>
       )}
-
-      <div className="grid gap-4 md:grid-cols-[minmax(12rem,0.8fr)_minmax(0,1.4fr)]">
-        <aside className="space-y-2">
-          {!hideIdentity && (
-            <>
-              <label htmlFor="message-partner-code" className="block text-xs font-medium text-slate-300">
-                Start a chat by member ID
-              </label>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setPartnerCode(partnerInput.trim().toUpperCase());
-                }}
-                className="flex gap-2"
+      <div className="grid h-[calc(100dvh-14rem)] min-h-[28rem] md:grid-cols-[minmax(14rem,0.9fr)_minmax(0,1.6fr)]">
+        {/* Conversation list */}
+        <aside className={`${chatOpen ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-r border-slate-800 bg-[#111b21]`}>
+          <div className="flex items-center gap-2 bg-[#202c33] px-4 py-3">
+            <MessageCircle className="h-5 w-5 text-emerald-400" />
+            <h1 className="flex-1 text-base font-semibold text-white">
+              {hideIdentity ? 'Anonymous chats' : 'Chats'}
+            </h1>
+            {!hideIdentity && (
+              <button
+                type="button"
+                onClick={() => setShowNewChat((value) => !value)}
+                aria-label="Start a new chat"
+                className="rounded-full bg-emerald-500 p-1.5 text-[#111b21] hover:bg-emerald-400"
               >
-                <input
-                  id="message-partner-code"
-                  value={partnerInput}
-                  onChange={(event) => setPartnerInput(event.target.value)}
-                  placeholder="KYU-XXXXXXXXXXXX"
-                  className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500"
-                />
-                <button type="submit" className="rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white">
-                  Open
-                </button>
-              </form>
-            </>
+                <Plus className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {showNewChat && !hideIdentity && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const code = partnerInput.trim().toUpperCase();
+                if (code) {
+                  setPartnerCode(code);
+                  setShowNewChat(false);
+                }
+              }}
+              className="flex gap-2 border-b border-slate-800 p-3"
+            >
+              <input
+                id="message-partner-code"
+                value={partnerInput}
+                onChange={(event) => setPartnerInput(event.target.value)}
+                placeholder="Member ID, e.g. KYU-AB12CD"
+                aria-label="Member ID"
+                className="min-w-0 flex-1 rounded-full bg-[#202c33] px-4 py-2 text-xs text-white placeholder-slate-500 outline-none"
+              />
+              <button type="submit" className="rounded-full bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#111b21]">
+                Chat
+              </button>
+            </form>
           )}
 
-          <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-800 p-2">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {loading ? (
-              <p className="p-2 text-xs text-slate-500">Loading conversations...</p>
+              <p className="p-4 text-xs text-slate-500">Loading chats...</p>
             ) : conversations.length === 0 ? (
-              <p className="p-2 text-xs text-slate-500">No conversations yet.</p>
+              <p className="p-6 text-center text-xs text-slate-500">
+                No chats yet. Tap + and enter a member ID, or open a profile and choose Message.
+              </p>
             ) : (
               conversations.map((message) => (
                 <button
@@ -450,181 +476,268 @@ export default function DirectMessagesHub({
                     setPartnerCode(message.partner_user_code);
                     setPartnerInput(message.partner_user_code);
                   }}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-xs ${
-                    partnerCode === message.partner_user_code
-                      ? 'bg-purple-900/60 text-white'
-                      : 'text-slate-300 hover:bg-[#151a31]'
+                  className={`flex w-full items-center gap-3 border-b border-slate-800/60 px-4 py-3 text-left ${
+                    partnerCode === message.partner_user_code ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    {!hideIdentity && (
-                      <PartnerAvatar path={message.partner_avatar_url} name={message.partner_full_name} />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">
-                        {hideIdentity
-                          ? `Anonymous · ${message.partner_user_code}`
-                          : message.partner_full_name || message.partner_user_code}
-                      </span>
-                      <span className="mt-0.5 block truncate text-slate-400">
-                        {message.has_image ? 'Attachment' : message.body}
+                  {!hideIdentity ? (
+                    <PartnerAvatar path={message.partner_avatar_url} name={message.partner_full_name} size="h-11 w-11" />
+                  ) : (
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-700">
+                      <UserRound className="h-5 w-5 text-slate-300" />
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="truncate text-sm font-medium text-white">{displayName(message)}</span>
+                      <span className={`shrink-0 text-[10px] ${message.unread > 0 ? 'text-emerald-400' : 'text-slate-500'}`}>
+                        {formatListTime(message.created_at)}
                       </span>
                     </span>
-                    {message.unread > 0 && (
-                      <span
-                        aria-label={`${message.unread} unread`}
-                        className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
-                      >
-                        {message.unread}
+                    <span className="mt-0.5 flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1 truncate text-xs text-slate-400">
+                        {message.is_mine && (
+                          <CheckCheck className={`h-3.5 w-3.5 shrink-0 ${message.read_at ? 'text-sky-400' : 'text-slate-500'}`} />
+                        )}
+                        <span className="truncate">
+                          {message.deleted_for_everyone
+                            ? 'This message was deleted'
+                            : message.media_path || message.has_image
+                              ? 'Photo / video'
+                              : message.body}
+                        </span>
                       </span>
-                    )}
+                      {message.unread > 0 && (
+                        <span
+                          aria-label={`${message.unread} unread`}
+                          className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-[#111b21]"
+                        >
+                          {message.unread}
+                        </span>
+                      )}
+                    </span>
                   </span>
                 </button>
               ))
             )}
-          </div>
 
-          {blocks.length > 0 && (
-            <div className="rounded-lg border border-slate-800 p-2 text-xs">
-              <p className="mb-1 font-semibold text-slate-300">Blocked members</p>
-              {blocks.map((block) => (
-                <div key={block.partner_code} className="flex items-center justify-between gap-2 py-1 text-slate-400">
-                  <span className="truncate">{block.partner_name || block.partner_code}</span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await supabase.rpc('unblock_member', { p_partner_code: block.partner_code, p_context: context });
-                      await Promise.all([loadBlocks(), loadMessages()]);
-                    }}
-                    className="rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-200 hover:border-purple-500/60"
-                  >
-                    Unblock
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+            {blocks.length > 0 && (
+              <div className="p-3 text-xs">
+                <p className="mb-1 font-semibold text-slate-300">Blocked members</p>
+                {blocks.map((block) => (
+                  <div key={block.partner_code} className="flex items-center justify-between gap-2 py-1 text-slate-400">
+                    <span className="truncate">{block.partner_name || block.partner_code}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await supabase.rpc('unblock_member', { p_partner_code: block.partner_code, p_context: context });
+                        await Promise.all([loadBlocks(), loadMessages()]);
+                      }}
+                      className="rounded-full border border-slate-600 px-3 py-0.5 text-[11px] text-slate-200 hover:border-emerald-500"
+                    >
+                      Unblock
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </aside>
 
-        <div className="flex min-h-72 flex-col rounded-lg border border-slate-800">
-          <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-2 text-xs font-semibold text-purple-200">
-            {!hideIdentity && partnerCode && (
-              <PartnerAvatar path={partnerInfo?.partner_avatar_url} name={partnerInfo?.partner_full_name} />
-            )}
-            <span className="min-w-0 flex-1 truncate">
-              {hideIdentity
-                ? partnerCode
-                  ? `Anonymous · ${partnerCode}`
-                  : 'Anonymous conversation'
-                : partnerLabel || 'Choose a member to chat'}
-            </span>
-            {partnerCode && (
-              <button
-                type="button"
-                onClick={handleToggleBlock}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-950/40"
-              >
-                <Ban className="h-3 w-3" aria-hidden="true" />
-                {isBlocked ? 'Unblock' : 'Block'}
-              </button>
-            )}
-          </div>
-          <div className="flex-1 space-y-2 overflow-y-auto p-3">
-            {!partnerCode ? (
-              <p className="py-8 text-center text-xs text-slate-500">
-                Open a conversation from a member profile, or enter their member ID.
+        {/* Chat pane */}
+        <div className={`${chatOpen ? 'flex' : 'hidden md:flex'} min-h-0 flex-col bg-[#0b141a]`}>
+          {!chatOpen ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+              <MessageCircle className="h-12 w-12 text-slate-700" />
+              <p className="text-sm font-medium text-slate-300">
+                {hideIdentity ? 'Anonymous conversation' : 'KYU CONNECT Chats'}
               </p>
-            ) : activeThread.length === 0 ? (
-              <p className="py-8 text-center text-xs text-slate-500">No messages in this conversation yet.</p>
-            ) : (
-              activeThread.map((message) => (
-                <div
-                  key={message.message_id}
-                  className={`max-w-[85%] rounded-xl px-3 py-2 text-xs ${
-                    message.is_mine
-                      ? 'ml-auto border border-purple-500/40 bg-purple-900/50 text-white'
-                      : 'mr-auto border border-slate-800 bg-[#0d1126] text-slate-200'
-                  }`}
+              <p className="max-w-xs text-xs text-slate-500">
+                {hideIdentity
+                  ? 'Pick a chat to continue. Names and photos stay hidden.'
+                  : 'Pick a chat, or tap + to message a member. Admins cannot read private messages.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 bg-[#202c33] px-2 py-2.5 text-white">
+                <button
+                  type="button"
+                  onClick={() => setPartnerCode('')}
+                  aria-label="Back to chats"
+                  className="rounded-full p-2 hover:bg-white/10 md:hidden"
                 >
-                  <p className="mb-1 text-[10px] text-slate-400">
-                    {message.is_mine
-                      ? 'You'
-                      : hideIdentity
-                        ? 'Anonymous member'
-                        : message.sender_full_name || message.sender_user_code}
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
+                {!hideIdentity ? (
+                  <PartnerAvatar path={partnerInfo?.partner_avatar_url} name={partnerInfo?.partner_full_name} size="h-9 w-9" />
+                ) : (
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-700">
+                    <UserRound className="h-4 w-4 text-slate-300" />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">
+                    {hideIdentity ? `Anonymous · ${partnerCode}` : partnerLabel}
                   </p>
-                  {message.deleted_for_everyone ? (
-                    <p className="italic text-slate-400">This message was deleted</p>
-                  ) : message.media_path ? (
-                    <DirectMessageMedia path={message.media_path} />
-                  ) : message.has_image ? (
-                    <PrivateChatImage messageId={message.message_id} />
-                  ) : (
-                    <p className="whitespace-pre-wrap break-words">{message.body}</p>
-                  )}
-                  <p className="mt-1 flex items-center justify-end gap-1 text-[10px] text-slate-500">
-                    {new Date(message.created_at).toLocaleString()}
-                    {message.is_mine &&
-                      (message.read_at ? (
-                        <span className="inline-flex items-center gap-0.5 text-sky-300">
-                          <CheckCheck className="h-3 w-3" aria-hidden="true" /> Seen
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-0.5">
-                          <Check className="h-3 w-3" aria-hidden="true" /> Sent
-                        </span>
-                      ))}
-                  </p>
-                  <div className="mt-1 flex justify-end gap-3 text-[10px] text-slate-500">
-                    <button type="button" onClick={() => handleDeleteMessage(message, false)} className="hover:text-rose-300">
-                      Delete for me
-                    </button>
-                    {message.is_mine && !message.deleted_for_everyone && (
-                      <button type="button" onClick={() => handleDeleteMessage(message, true)} className="hover:text-rose-300">
-                        Delete for everyone
-                      </button>
-                    )}
-                  </div>
+                  {!hideIdentity && <p className="truncate text-[10px] text-slate-400">{partnerCode}</p>}
                 </div>
-              ))
-            )}
-          </div>
-          <form onSubmit={handleSendMessage} className="flex items-end gap-2 border-t border-slate-800 p-3">
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              maxLength={2000}
-              rows={2}
-              disabled={!partnerCode || isBlocked || sending || uploadingImage}
-              placeholder={context === 'umalaya' ? 'Write a message (no contact details or handles)...' : 'Write a message...'}
-              className="min-w-0 flex-1 resize-none rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500 disabled:opacity-50"
-            />
-            {context === 'direct' && (
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-purple-500/50 px-3 py-2 text-xs font-semibold text-purple-200 hover:bg-purple-900/30 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
-                <ImagePlus className="h-4 w-4" />
-                <span className="sr-only">Send a photo or video</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
-                  className="sr-only"
-                  disabled={!partnerCode || isBlocked || sending || uploadingImage}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (file) handleSendMedia(file);
+                <button
+                  type="button"
+                  onClick={handleToggleBlock}
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 px-3 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-950/40"
+                >
+                  <Ban className="h-3 w-3" aria-hidden="true" />
+                  {isBlocked ? 'Unblock' : 'Block'}
+                </button>
+              </div>
+
+              <div className="flex items-start gap-2 bg-[#182229] px-3 py-1.5 text-[10px] text-amber-200/90">
+                <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
+                <p>
+                  {context === 'umalaya'
+                    ? `${CONTACT_SHARING_NOTICE} Photos and videos are not allowed in Umalaya chats.`
+                    : 'Phone numbers, social handles, photos and videos are allowed here. Only share with people you trust.'}
+                </p>
+              </div>
+
+              <div
+                className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3"
+                style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.025) 1px, transparent 1px)', backgroundSize: '18px 18px' }}
+              >
+                {activeThread.length === 0 ? (
+                  <p className="mx-auto mt-8 w-fit rounded-lg bg-[#182229] px-3 py-1.5 text-center text-xs text-slate-400">
+                    No messages yet. Say hello!
+                  </p>
+                ) : (
+                  activeThread.map((message, index) => {
+                    const previous = activeThread[index - 1];
+                    const newDay = !previous || new Date(previous.created_at).toDateString() !== new Date(message.created_at).toDateString();
+                    const mine = message.is_mine;
+                    const menuOpen = openMenuId === message.message_id;
+                    return (
+                      <div key={message.message_id}>
+                        {newDay && (
+                          <p className="mx-auto my-2 w-fit rounded-lg bg-[#182229] px-3 py-1 text-[11px] text-slate-400">
+                            {dayLabel(message.created_at)}
+                          </p>
+                        )}
+                        <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                          <div
+                            onClick={() => setOpenMenuId(menuOpen ? '' : message.message_id)}
+                            className={`max-w-[82%] cursor-pointer rounded-lg px-2.5 py-1.5 text-[13px] shadow ${
+                              mine
+                                ? 'rounded-tr-none bg-[#005c4b] text-white'
+                                : 'rounded-tl-none bg-[#202c33] text-slate-100'
+                            }`}
+                          >
+                            {message.deleted_for_everyone ? (
+                              <p className="italic text-slate-400">This message was deleted</p>
+                            ) : message.media_path ? (
+                              <DirectMessageMedia path={message.media_path} />
+                            ) : message.has_image ? (
+                              <PrivateChatImage messageId={message.message_id} />
+                            ) : (
+                              <p className="whitespace-pre-wrap break-words">{message.body}</p>
+                            )}
+                            <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-white/50">
+                              {formatClock(message.created_at)}
+                              {mine &&
+                                (message.read_at ? (
+                                  <CheckCheck className="h-3.5 w-3.5 text-sky-400" aria-label="Seen" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5" aria-label="Sent" />
+                                ))}
+                            </p>
+                            {menuOpen && (
+                              <div className="mt-1 flex justify-end gap-3 border-t border-white/10 pt-1 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setOpenMenuId('');
+                                    handleDeleteMessage(message, false);
+                                  }}
+                                  className="text-rose-300 hover:text-rose-200"
+                                >
+                                  Delete for me
+                                </button>
+                                {mine && !message.deleted_for_everyone && (
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setOpenMenuId('');
+                                      handleDeleteMessage(message, true);
+                                    }}
+                                    className="text-rose-300 hover:text-rose-200"
+                                  >
+                                    Delete for everyone
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={threadEndRef} />
+              </div>
+
+              <form onSubmit={handleSendMessage} className="flex items-end gap-2 bg-[#202c33] px-2 py-2">
+                {context === 'direct' && (
+                  <label className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-300 hover:bg-white/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+                    <Paperclip className="h-5 w-5" />
+                    <span className="sr-only">Send a photo or video</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                      className="sr-only"
+                      disabled={composerDisabled}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (file) handleSendMedia(file);
+                      }}
+                    />
+                  </label>
+                )}
+                <textarea
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey && window.matchMedia('(min-width: 768px)').matches) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
                   }}
+                  maxLength={2000}
+                  rows={1}
+                  disabled={composerDisabled}
+                  placeholder={
+                    isBlocked
+                      ? 'You blocked this member'
+                      : uploadingImage
+                        ? 'Uploading...'
+                        : context === 'umalaya'
+                          ? 'Message (no contact details or handles)'
+                          : 'Type a message'
+                  }
+                  className="max-h-28 min-h-10 min-w-0 flex-1 resize-none rounded-3xl bg-[#2a3942] px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none disabled:opacity-50"
                 />
-              </label>
-            )}
-            <button
-              type="submit"
-              disabled={!partnerCode || isBlocked || !draft.trim() || sending || uploadingImage}
-              className="inline-flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" />
-              {uploadingImage ? 'Uploading' : sending ? 'Sending' : 'Send'}
-            </button>
-          </form>
+                <button
+                  type="submit"
+                  disabled={composerDisabled || !draft.trim()}
+                  aria-label="Send"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-[#111b21] disabled:opacity-40"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </form>
+            </>
+          )}
         </div>
       </div>
     </section>
