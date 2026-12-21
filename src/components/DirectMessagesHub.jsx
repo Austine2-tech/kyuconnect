@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Ban, Check, CheckCheck, ImagePlus, MessageCircle, Send, ShieldAlert, UserRound } from 'lucide-react';
+import { ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE } from '../lib/contactSafety';
 
@@ -33,7 +34,7 @@ function PartnerAvatar({ path, name, size = 'h-8 w-8' }) {
     let active = true;
     if (!path) return undefined;
     if (/^https?:\/\//i.test(path)) {
-      Promise.resolve().then(() => active && setSource(path));
+      Promise.resolve().then(() => active && setSource(ikImage(path, 120)));
     } else {
       supabase.storage
         .from('profile-photos')
