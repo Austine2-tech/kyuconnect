@@ -143,13 +143,14 @@ function PrivateChatImage({ messageId }) {
 
 export default function DirectMessagesHub({
   initialPartnerCode = '',
+  initialDraft = '',
   context = 'direct',
   hideIdentity = false,
 }) {
   const [messages, setMessages] = useState([]);
   const [partnerCode, setPartnerCode] = useState(initialPartnerCode);
   const [partnerInput, setPartnerInput] = useState(initialPartnerCode);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initialDraft);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -273,6 +274,30 @@ export default function DirectMessagesHub({
     await Promise.all([loadBlocks(), loadMessages()]);
   }
 
+  async function handleDeleteMessage(message, forEveryone) {
+    if (!supabase) return;
+    const ok = window.confirm(
+      forEveryone
+        ? 'Delete this message for everyone? This cannot be undone.'
+        : 'Delete this message for you only? The other person will still see it.',
+    );
+    if (!ok) return;
+    setError('');
+    try {
+      const { data, error: deleteError } = await supabase.rpc('delete_direct_message', {
+        p_message_id: message.message_id,
+        p_for_everyone: forEveryone,
+      });
+      if (deleteError) throw deleteError;
+      if (forEveryone && typeof data === 'string' && data) {
+        await supabase.storage.from('dm-media').remove([data]);
+      }
+      await loadMessages();
+    } catch (deleteError) {
+      setError(deleteError.message || 'Could not delete this message.');
+    }
+  }
+
   async function handleSendMessage(event) {
     event.preventDefault();
     if (!supabase || sending) return;
@@ -292,7 +317,7 @@ export default function DirectMessagesHub({
       if (sendError) throw sendError;
       const result = Array.isArray(data) ? data[0] : data;
       if (!result?.sent) {
-        setError(CONTACT_SHARING_NOTICE);
+        setError(context === 'umalaya' ? CONTACT_SHARING_NOTICE : 'This message could not be sent. You may have been blocked.');
         return;
       }
       setDraft('');
@@ -369,10 +394,9 @@ export default function DirectMessagesHub({
       <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-100">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
         <p>
-          {CONTACT_SHARING_NOTICE} Text is checked before sending.{' '}
           {context === 'umalaya'
-            ? 'Photos and videos are not allowed in Umalaya chats.'
-            : 'You can send photos and videos in private messages.'}
+            ? `${CONTACT_SHARING_NOTICE} Photos and videos are not allowed in Umalaya chats.`
+            : 'Private messages: you can share phone numbers, social handles, photos and videos. Only share with people you trust.'}
         </p>
       </div>
 
@@ -528,7 +552,9 @@ export default function DirectMessagesHub({
                         ? 'Anonymous member'
                         : message.sender_full_name || message.sender_user_code}
                   </p>
-                  {message.media_path ? (
+                  {message.deleted_for_everyone ? (
+                    <p className="italic text-slate-400">This message was deleted</p>
+                  ) : message.media_path ? (
                     <DirectMessageMedia path={message.media_path} />
                   ) : message.has_image ? (
                     <PrivateChatImage messageId={message.message_id} />
@@ -548,6 +574,16 @@ export default function DirectMessagesHub({
                         </span>
                       ))}
                   </p>
+                  <div className="mt-1 flex justify-end gap-3 text-[10px] text-slate-500">
+                    <button type="button" onClick={() => handleDeleteMessage(message, false)} className="hover:text-rose-300">
+                      Delete for me
+                    </button>
+                    {message.is_mine && !message.deleted_for_everyone && (
+                      <button type="button" onClick={() => handleDeleteMessage(message, true)} className="hover:text-rose-300">
+                        Delete for everyone
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))
             )}
@@ -559,7 +595,7 @@ export default function DirectMessagesHub({
               maxLength={2000}
               rows={2}
               disabled={!partnerCode || isBlocked || sending || uploadingImage}
-              placeholder="Write an in-app message (no contact details or handles)..."
+              placeholder={context === 'umalaya' ? 'Write a message (no contact details or handles)...' : 'Write a message...'}
               className="min-w-0 flex-1 resize-none rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500 disabled:opacity-50"
             />
             {context === 'direct' && (

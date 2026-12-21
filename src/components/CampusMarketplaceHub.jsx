@@ -25,7 +25,7 @@ function formatMoney(val) {
   });
 }
 
-export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
+export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false, onMessageMember }) {
   const { user, profile } = useAuth();
   const isAdmin =
     isAdminProp ||
@@ -70,7 +70,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
         await Promise.all([
           supabase
             .from('marketplace_items')
-            .select('id, seller_id, item_name, caption, image_url, selling_price, escrow_fee, seller_escrow_fee_paid, seller_payment_received, status, created_at')
+            .select('id, seller_id, item_name, caption, image_url, selling_price, escrow_fee, seller_escrow_fee_paid, is_approved, seller_payment_received, status, created_at')
             .order('created_at', { ascending: false }),
           supabase
             .from('marketplace_interests')
@@ -360,6 +360,34 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
     }
   }
 
+  async function handleContactSeller(item) {
+    setErrorMsg('');
+    try {
+      const { data, error } = await supabase.rpc('get_marketplace_seller_code', { p_item_id: item.id });
+      if (error) throw error;
+      if (!data) throw new Error('This seller cannot be contacted right now.');
+      onMessageMember?.(
+        data,
+        `Hi, I'm interested in your "${item.item_name}" listed at KES ${formatMoney(item.selling_price)} on KYU CONNECT Marketplace. Is it still available?`,
+      );
+    } catch (error) {
+      setErrorMsg(error.message || 'Could not open the seller chat.');
+    }
+  }
+
+  async function handleToggleApproval(item) {
+    setErrorMsg('');
+    const { error } = await supabase.rpc('admin_set_marketplace_approval', {
+      p_item_id: item.id,
+      p_approved: !item.is_approved,
+    });
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+    setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, is_approved: !item.is_approved } : entry)));
+  }
+
   async function handleDeleteItem(itemId) {
     setErrorMsg('');
     try {
@@ -611,6 +639,22 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                     )}
                   </div>
 
+                  {!isOwner && item.is_approved && item.seller_escrow_fee_paid && onMessageMember && (
+                    <button
+                      type="button"
+                      onClick={() => handleContactSeller(item)}
+                      className="w-full rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                    >
+                      Contact seller
+                    </button>
+                  )}
+
+                  {isOwner && item.seller_escrow_fee_paid && !item.is_approved && (
+                    <p className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-2.5 text-[11px] text-sky-200">
+                      Escrow fee paid. Waiting for admin approval before buyers can see and contact you.
+                    </p>
+                  )}
+
                   {isOwner && !item.seller_escrow_fee_paid && !['sold', 'cancelled'].includes(item.status) && (
                     <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-2.5">
                       <p className="text-[11px] text-amber-200">
@@ -647,6 +691,13 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false }) {
                         </span>
                         <span>Fee Due: {formatMoney(escrowFee)}</span>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleApproval(item)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white ${item.is_approved ? 'bg-rose-700' : 'bg-emerald-600'}`}
+                      >
+                        {item.is_approved ? 'Unapprove listing' : 'Approve listing'}
+                      </button>
                       {isAdmin && !item.seller_payment_received && (
                         <div className="flex flex-wrap gap-2 border-t border-indigo-500/20 pt-2">
                           <input
