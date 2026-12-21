@@ -13,6 +13,7 @@ import {
 import { uploadToImageKit, ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import Toast from './Toast';
+import PaymentProofBox from './PaymentProofBox';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
@@ -678,6 +679,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false, onM
                           {payingItemId === item.id ? 'Sending prompt...' : `Pay KES ${formatMoney(escrowFee)}`}
                         </button>
                       </div>
+                      <PaymentProofBox purpose="marketplace_escrow" entityId={item.id} />
                     </div>
                   )}
 
