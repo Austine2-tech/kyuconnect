@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { uploadToImageKit, ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
+import Toast from './Toast';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
@@ -439,16 +440,8 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false, onM
         </button>
       </div>
 
-      {errorMsg && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200">
-          {errorMsg}
-        </div>
-      )}
-      {paymentMessage && (
-        <div role="status" className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200">
-          {paymentMessage}
-        </div>
-      )}
+      <Toast message={errorMsg} type="error" onClose={() => setErrorMsg('')} />
+      <Toast message={paymentMessage} type="success" onClose={() => setPaymentMessage('')} />
 
       {showForm && (
         <form

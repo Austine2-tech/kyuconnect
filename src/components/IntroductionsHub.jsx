@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, HeartHandshake, ShieldCheck } from 'lucide-react';
+import { HeartHandshake, ShieldCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import Toast from './Toast';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
@@ -213,21 +214,7 @@ export default function IntroductionsHub({ initialTargetId = '' }) {
         </p>
       </header>
 
-      {feedback && (
-        <p
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${
-            feedback.type === 'success'
-              ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
-              : 'border-rose-500/40 bg-rose-950/30 text-rose-200'
-          }`}
-        >
-          {feedback.type === 'success'
-            ? <CheckCircle2 className="h-4 w-4 shrink-0" />
-            : <AlertCircle className="h-4 w-4 shrink-0" />}
-          {feedback.text}
-        </p>
-      )}
+      <Toast message={feedback?.text} type={feedback?.type} onClose={() => setFeedback(null)} />
 
       <form onSubmit={handleCreateIntro} className="space-y-3 rounded-xl border border-slate-800 bg-[#070a18] p-4">
         <label className="block text-xs text-slate-300">

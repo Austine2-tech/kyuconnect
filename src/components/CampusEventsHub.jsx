@@ -5,11 +5,10 @@ import {
   Plus,
   Users,
   Trash2,
-  CheckCircle2,
-  AlertCircle,
   Ticket,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import Toast from './Toast';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
@@ -307,22 +306,7 @@ export default function CampusEventsHub() {
         ))}
       </div>
 
-      {feedback && (
-        <div
-          className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${
-            feedback.type === 'success'
-              ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
-              : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
-          }`}
-        >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-          ) : (
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      )}
+      <Toast message={feedback?.text} type={feedback?.type} onClose={() => setFeedback(null)} />
 
       {showCreateForm && (
         <form
