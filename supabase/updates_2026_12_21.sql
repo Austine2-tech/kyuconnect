@@ -22,3 +22,6 @@ grant select (full_name) on public.profiles to authenticated;
 -- (delete_direct_message, marketplace_items.is_approved, hiring_jobs.is_approved,
 --  admin_set_marketplace_approval, admin_set_hiring_job_approval, admin_list_pending_hiring_jobs,
 --  get_marketplace_seller_code, get_hiring_employer_code).
+
+-- Applied (live): manual_payment_proofs
+-- table payment_proofs; rpc submit_payment_proof, admin_list_payment_proofs, admin_review_payment_proof
