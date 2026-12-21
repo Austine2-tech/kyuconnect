@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ImagePlus, MapPin, PackageCheck, Plus, Search, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
 
 const COLLECTION_LABELS = {
   not_requested: 'No Admin collection requested',
@@ -105,10 +104,6 @@ export default function LostAndFoundHub() {
     const cleanTitle = title.trim();
     const cleanLocation = location.trim();
     const cleanDetails = details.trim();
-    if (detectContactSharing(`${cleanTitle}\n${cleanLocation}\n${cleanDetails}`)) {
-      setFeedback({ type: 'error', text: CONTACT_SHARING_NOTICE });
-      return;
-    }
 
     setSubmitting(true);
     setFeedback(null);

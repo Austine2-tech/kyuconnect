@@ -36,21 +36,21 @@ import NotificationCenter from './components/NotificationCenter';
 // Each module gets a solid, clearly visible colour (`bg`) so you can tell where you are at a glance.
 // `a`/`b` are accent tints (r g b) for the highlight over it. Cards stay dark so text stays readable.
 const TAB_THEMES = {
-  feed: { a: '168 85 247', b: '236 72 153', bg: '#1d1250' },          // purple + pink: the social heartbeat
-  market: { a: '16 185 129', b: '245 158 11', bg: '#06372d' },        // emerald + amber: money and trade
-  umalaya: { a: '244 63 94', b: '217 70 239', bg: '#4d122f' },        // rose + magenta: romance
-  directory: { a: '56 189 248', b: '99 102 241', bg: '#0b3252' },     // sky + indigo: people
-  messages: { a: '99 102 241', b: '34 211 238', bg: '#18237a' },      // indigo + cyan: conversation
-  events: { a: '249 115 22', b: '217 70 239', bg: '#532708' },        // orange + fuchsia: party
-  intros: { a: '236 72 153', b: '139 92 246', bg: '#501245' },        // pink + violet: introductions
-  'lost-found': { a: '20 184 166', b: '234 179 8', bg: '#07403d' },   // teal + gold: found treasure
-  confessions: { a: '124 58 237', b: '67 56 202', bg: '#2d1480' },    // deep violet + midnight indigo: secrets
-  hiring: { a: '59 130 246', b: '14 165 233', bg: '#0c2f72' },        // professional blues
-  support: { a: '45 212 191', b: '56 189 248', bg: '#083d40' },       // calm teal: help
-  notifications: { a: '250 204 21', b: '249 115 22', bg: '#443405' }, // alert gold
-  profile: { a: '168 85 247', b: '56 189 248', bg: '#2e1670' },       // purple + sky: you
-  'member-profile': { a: '168 85 247', b: '56 189 248', bg: '#2e1670' },
-  admin: { a: '148 163 184', b: '239 68 68', bg: '#222c3b' },         // steel + red: control room
+  feed: { a: '168 85 247', b: '236 72 153', bg: '#05060c' },          // purple + pink: the social heartbeat
+  market: { a: '16 185 129', b: '245 158 11', bg: '#05060c' },        // emerald + amber: money and trade
+  umalaya: { a: '244 63 94', b: '217 70 239', bg: '#05060c' },        // rose + magenta: romance
+  directory: { a: '56 189 248', b: '99 102 241', bg: '#05060c' },     // sky + indigo: people
+  messages: { a: '99 102 241', b: '34 211 238', bg: '#05060c' },      // indigo + cyan: conversation
+  events: { a: '249 115 22', b: '217 70 239', bg: '#05060c' },        // orange + fuchsia: party
+  intros: { a: '236 72 153', b: '139 92 246', bg: '#05060c' },        // pink + violet: introductions
+  'lost-found': { a: '20 184 166', b: '234 179 8', bg: '#05060c' },   // teal + gold: found treasure
+  confessions: { a: '124 58 237', b: '67 56 202', bg: '#05060c' },    // deep violet + midnight indigo: secrets
+  hiring: { a: '59 130 246', b: '14 165 233', bg: '#05060c' },        // professional blues
+  support: { a: '45 212 191', b: '56 189 248', bg: '#05060c' },       // calm teal: help
+  notifications: { a: '250 204 21', b: '249 115 22', bg: '#05060c' }, // alert gold
+  profile: { a: '168 85 247', b: '56 189 248', bg: '#05060c' },       // purple + sky: you
+  'member-profile': { a: '168 85 247', b: '56 189 248', bg: '#05060c' },
+  admin: { a: '148 163 184', b: '239 68 68', bg: '#05060c' },         // steel + red: control room
 };
 const DEFAULT_THEME = TAB_THEMES.feed;
 
@@ -115,6 +115,7 @@ export function AuthPortal() {
       : null;
     return match?.[1]?.toUpperCase() || '';
   });
+  const [selectedMessageDraft, setSelectedMessageDraft] = useState('');
   const [selectedMessageTarget, setSelectedMessageTarget] = useState(() =>
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('to') || ''
@@ -259,8 +260,9 @@ export function AuthPortal() {
     navigateToTab('member-profile', `/members/${normalizedCode}`);
   }
 
-  function openMessage(userCode) {
+  function openMessage(userCode, draftText = '') {
     const normalizedCode = String(userCode || '').trim().toUpperCase();
+    setSelectedMessageDraft(typeof draftText === 'string' ? draftText : '');
     setSelectedMessageTarget(normalizedCode);
     navigateToTab('messages', `/messages?to=${encodeURIComponent(normalizedCode)}`);
   }
@@ -523,7 +525,9 @@ export function AuthPortal() {
           aria-hidden="true"
           className="kyu-theme-glow fixed inset-0 pointer-events-none"
           style={{
-            background: `radial-gradient(80% 40% at 15% 0%, rgb(${theme.a} / 0.30), transparent 70%), radial-gradient(60% 40% at 100% 60%, rgb(${theme.b} / 0.14), transparent 70%), ${theme.bg}`,
+            background: activeTab === 'umalaya'
+              ? `linear-gradient(rgba(5,6,12,0.80), rgba(5,6,12,0.90)), url(/umalaya-couples.svg) center / cover no-repeat, ${theme.bg}`
+              : theme.bg,
           }}
         />
       )}
@@ -725,6 +729,7 @@ export function AuthPortal() {
 
               {activeTab === 'feed' && (
                 <CampusFeed
+                  onMessageMember={openMessage}
                   onReportUser={setReportingMember}
                   onOpenProfile={navigateToMember}
                 />
@@ -787,11 +792,12 @@ export function AuthPortal() {
               )}
               {activeTab === 'messages' && (
                 <DirectMessagesHub
-                  key={selectedMessageTarget}
+                  key={`${selectedMessageTarget}:${selectedMessageDraft}`}
                   initialPartnerCode={selectedMessageTarget}
+                  initialDraft={selectedMessageDraft}
                 />
               )}
-              {activeTab === 'market' && <CampusMarketplaceHub />}
+              {activeTab === 'market' && <CampusMarketplaceHub onMessageMember={openMessage} />}
               {activeTab === 'support' && <SupportHub />}
               {activeTab === 'events' && <CampusEventsHub />}
               {activeTab === 'intros' && (
@@ -801,7 +807,7 @@ export function AuthPortal() {
               )}
               {activeTab === 'lost-found' && <LostAndFoundHub />}
               {activeTab === 'confessions' && <ConfessionHub />}
-              {activeTab === 'hiring' && <HiringHub />}
+              {activeTab === 'hiring' && <HiringHub onMessageMember={openMessage} />}
               {activeTab === 'notifications' && <NotificationCenter />}
               {activeTab === 'profile' && (
                 <ProfileSetup

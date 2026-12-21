@@ -60,7 +60,113 @@ function getEngagementErrorMessage(error) {
   return `Feed engagement failed: ${error?.message || 'Please try again.'}`;
 }
 
+function SharePostModal({ post, onClose, currentUserId }) {
+  const [members, setMembers] = useState([]);
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState({});
+  const [status, setStatus] = useState('');
+  const [sending, setSending] = useState(false);
+  const postUrl = `${window.location.origin}/?post=${post.id}`;
+
+  useEffect(() => {
+    let active = true;
+    supabase
+      .from('profiles')
+      .select('id, user_code, full_name')
+      .neq('id', currentUserId)
+      .order('full_name', { ascending: true })
+      .limit(300)
+      .then(({ data }) => {
+        if (active) setMembers(data || []);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUserId]);
+
+  const visible = members
+    .filter((m) => `${m.full_name || ''} ${m.user_code}`.toLowerCase().includes(query.toLowerCase()))
+    .slice(0, 30);
+  const chosen = Object.keys(picked).filter((code) => picked[code]);
+
+  async function copyLink() {
+    try {
+      if (navigator.share && !navigator.clipboard) {
+        await navigator.share({ title: 'KYU CONNECT Post', url: postUrl });
+      } else {
+        await navigator.clipboard.writeText(postUrl);
+      }
+      setStatus('Link copied. Paste it to anyone outside the app.');
+    } catch {
+      setStatus(`Copy this link: ${postUrl}`);
+    }
+  }
+
+  async function sendInternally() {
+    setSending(true);
+    setStatus('');
+    let ok = 0;
+    for (const code of chosen) {
+      const { error } = await supabase.rpc('send_direct_message', {
+        p_recipient_user_code: code,
+        p_body: `Check out this post on KYU CONNECT: ${postUrl}`,
+        p_context: 'direct',
+      });
+      if (!error) ok += 1;
+    }
+    setSending(false);
+    setStatus(`Sent to ${ok} of ${chosen.length} member(s).`);
+    if (ok === chosen.length) setPicked({});
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center" onClick={onClose}>
+      <div className="w-full max-w-md space-y-3 rounded-2xl border border-slate-700 bg-[#0b0f22] p-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-white">Share this post</h3>
+          <button type="button" onClick={onClose} className="text-xs text-slate-400 hover:text-white">Close</button>
+        </div>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search members by name or ID"
+          className="w-full rounded-lg border border-slate-700 bg-[#070a18] px-3 py-2 text-xs text-white placeholder-slate-500"
+        />
+        <div className="max-h-56 space-y-1 overflow-y-auto">
+          {visible.map((m) => (
+            <label key={m.user_code} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-200 hover:bg-slate-800/60">
+              <input
+                type="checkbox"
+                checked={Boolean(picked[m.user_code])}
+                onChange={(e) => setPicked((p) => ({ ...p, [m.user_code]: e.target.checked }))}
+              />
+              <span className="min-w-0 flex-1 truncate">{m.full_name || m.user_code}</span>
+              <span className="text-[10px] text-slate-500">{m.user_code}</span>
+            </label>
+          ))}
+          {visible.length === 0 && <p className="py-3 text-center text-xs text-slate-500">No members found.</p>}
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={chosen.length === 0 || sending}
+            onClick={sendInternally}
+            className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+          >
+            {sending ? 'Sending...' : `Send to ${chosen.length || ''} member${chosen.length === 1 ? '' : 's'}`}
+          </button>
+          <button type="button" onClick={copyLink} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200">
+            Copy link
+          </button>
+        </div>
+        {status && <p className="break-all text-[11px] text-emerald-300">{status}</p>}
+      </div>
+    </div>
+  );
+}
+
 export default function CampusFeed({ onReportUser, onOpenProfile }) {
+  const [shareTarget, setShareTarget] = useState(null);
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
@@ -90,8 +196,6 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
   const [openComments, setOpenComments] = useState({});
   const [commentDrafts, setCommentDrafts] = useState({});
   const [replyTarget, setReplyTarget] = useState({});
-  const [copiedPostId, setCopiedPostId] = useState('');
-  const [sharedLinks, setSharedLinks] = useState({});
   const [highlightedPostId, setHighlightedPostId] = useState('');
   const feedContainerRef = useRef(null);
   const hasScrolledToPostRef = useRef('');
@@ -468,37 +572,9 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
     }
   }
 
-  async function handleSharePost(post) {
-    const author = profilesMap[post.author_id];
-    const url = new URL('/', window.location.origin);
-    url.searchParams.set('post', String(post.id));
-    const postUrl = url.toString();
-    const preview = String(post.content || '').slice(0, 140);
-
-    setSharedLinks((prev) => ({ ...prev, [post.id]: postUrl }));
+  function handleSharePost(post) {
     setActionError('');
-
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-        await navigator.share({
-          title: 'KYU CONNECT Post',
-          text: `KYU CONNECT - ${author?.full_name || author?.user_code || 'KyU member'}: "${preview}"`,
-          url: postUrl,
-        });
-      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(postUrl);
-      } else {
-        throw new Error('This browser does not support sharing or copying links.');
-      }
-      setCopiedPostId(post.id);
-      setTimeout(() => setCopiedPostId(''), 2000);
-    } catch (error) {
-      if (error?.name !== 'AbortError') {
-        setActionError(
-          `Could not share the post: ${error?.message || 'Please try again.'}`
-        );
-      }
-    }
+    setShareTarget(post);
   }
 
   const sortedPosts = useMemo(() => {
@@ -626,6 +702,9 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
 
   return (
     <div ref={feedContainerRef} className="space-y-4 text-sm pr-1">
+      {shareTarget && (
+        <SharePostModal post={shareTarget} currentUserId={user?.id} onClose={() => setShareTarget(null)} />
+      )}
       <label className="relative block">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input
@@ -955,18 +1034,8 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                       className="inline-flex items-center gap-1 text-slate-400 hover:text-emerald-300 transition cursor-pointer"
                     >
                       <Share2 className="h-3.5 w-3.5" />
-                      <span>{copiedPostId === post.id ? 'Link ready' : 'Share'}</span>
+                      <span>Share</span>
                     </button>
-                    {sharedLinks[post.id] && (
-                      <a
-                        href={sharedLinks[post.id]}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-emerald-300 underline underline-offset-2 hover:text-emerald-200 truncate max-w-[220px]"
-                      >
-                        Open link
-                      </a>
-                    )}
                   </div>
 
                   {post.author_id !== user?.id && author && (

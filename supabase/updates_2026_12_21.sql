@@ -16,3 +16,9 @@ grant select (full_name) on public.profiles to authenticated;
 
 -- post_reports_umalaya_reports_realtime_announcements
 --  * safety_reports.post_id, report_umalaya_member(), campus_announcements added to realtime
+
+-- Applied via migrations (live): contact_sharing_only_restricted_in_umalaya_confessions,
+-- chat_delete_marketplace_hiring_approval_and_contact
+-- (delete_direct_message, marketplace_items.is_approved, hiring_jobs.is_approved,
+--  admin_set_marketplace_approval, admin_set_hiring_job_approval, admin_list_pending_hiring_jobs,
+--  get_marketplace_seller_code, get_hiring_employer_code).

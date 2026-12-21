@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b0a2e"/><stop offset=".55" stop-color="#7a1f4d"/><stop offset="1" stop-color="#f08a5d"/></linearGradient>
+<radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd9a0"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></radialGradient>
+<g id="heart"><path d="M0 8C-14-6-8-16 0-8 8-16 14-6 0 8Z"/></g>
+</defs>
+<rect width="1200" height="800" fill="url(#sky)"/>
+<circle cx="600" cy="560" r="260" fill="url(#sun)"/>
+<circle cx="600" cy="560" r="70" fill="#ffe3b3"/>
+<path d="M0 640Q300 600 600 640T1200 630V800H0Z" fill="#14081f"/>
+<g fill="#0d0516">
+<!-- couple 1 embracing -->
+<g transform="translate(250 560)"><ellipse cx="-22" cy="-120" rx="20" ry="24"/><ellipse cx="22" cy="-118" rx="19" ry="23"/><path d="M-48 90L-40-95Q-22-100 0-92Q22-100 44-92L52 90Z"/></g>
+<!-- couple 2 holding hands -->
+<g transform="translate(600 585)"><ellipse cx="-40" cy="-128" rx="18" ry="22"/><ellipse cx="40" cy="-120" rx="17" ry="21"/><path d="M-62 70L-56-105Q-40-110-24-104L-14-20 14-20 22-100Q40-108 58-100L64 70Z"/></g>
+<!-- couple 3 -->
+<g transform="translate(950 565)"><ellipse cx="-20" cy="-118" rx="19" ry="23"/><ellipse cx="24" cy="-112" rx="18" ry="22"/><path d="M-44 85L-38-92Q-20-98 0-90Q22-96 44-88L50 85Z"/></g>
+</g>
+<g fill="#ff7aa8" opacity=".75">
+<use href="#heart" transform="translate(300 330) scale(2.2)"/><use href="#heart" transform="translate(620 280) scale(3)"/>
+<use href="#heart" transform="translate(900 340) scale(2)"/><use href="#heart" transform="translate(120 230) scale(1.4)"/>
+<use href="#heart" transform="translate(1080 220) scale(1.6)"/><use href="#heart" transform="translate(460 190) scale(1.2)"/>
+</g>
+</svg>
