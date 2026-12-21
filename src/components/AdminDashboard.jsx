@@ -2,6 +2,7 @@
 import { Pencil, Plus, RefreshCw, Save, ShieldCheck, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { HiringClearanceAdminQueue } from './HiringHub';
+import { PaymentProofsAdminQueue } from './PaymentProofBox';
 import { LostAndFoundAdminQueue } from './LostAndFoundHub';
 
 const STATUS_OPTIONS = ['completed', 'pending', 'reviewed', 'reverted'];
@@ -244,6 +245,7 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
 
       <div className="grid gap-4 xl:grid-cols-2">
         <LostAndFoundAdminQueue />
+        <PaymentProofsAdminQueue />
         <HiringClearanceAdminQueue />
       </div>
 

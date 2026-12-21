@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HeartHandshake, ShieldCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import Toast from './Toast';
+import PaymentProofBox from './PaymentProofBox';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
@@ -312,6 +313,9 @@ export default function IntroductionsHub({ initialTargetId = '' }) {
                     >
                       {submitting ? 'Sending prompt...' : 'Send / Retry M-Pesa Prompt'}
                     </button>
+                    <div className="w-full">
+                      <PaymentProofBox purpose="contact_exchange" entityId={request.id} />
+                    </div>
                   </div>
                 )}
                 {isAdmin && request.status === 'under_review' && (

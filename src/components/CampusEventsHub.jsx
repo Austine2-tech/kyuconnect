@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import Toast from './Toast';
+import PaymentProofBox from './PaymentProofBox';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
@@ -490,6 +491,9 @@ export default function CampusEventsHub() {
                         <Ticket className="h-3.5 w-3.5" />
                         {payingEventId === ev.id ? 'Sending prompt...' : `Pay KES ${ev.entry_fee_kes} & RSVP`}
                       </button>
+                      <div className="w-full">
+                        <PaymentProofBox purpose="event_entry" entityId={ev.id} />
+                      </div>
                     </div>
                   )}
                   {ev.entry_fee_kes === 0 || stats.going ? (
