@@ -1,15 +1,11 @@
 ﻿import express from 'express';
 import cors from 'cors';
-import crypto from 'crypto';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
-import { detectContactSharing } from '../src/lib/contactSafety.js';
 import { createPaylorPaymentsService, PaymentError } from './paylorPayments.js';
 import {
-  inspectImage,
-  InvalidImageError,
   isImageOcrReady,
   prepareImageOcr,
 } from './imageOcr.js';
@@ -32,11 +28,7 @@ const app = express();
 const PORT = Number(process.env.PORT || 4000);
 const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
 const OTP_SECRET = process.env.OTP_SECRET || 'change-me-in-env';
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_CONCURRENT_IMAGE_SCANS = 2;
 const UMALAYA_MEDIA_BUCKET = 'umalaya-chat-media';
-const TRENDING_MOVIES_BUCKET = 'trending-movies';
-let activeImageScans = 0;
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
   .split(',')
@@ -114,15 +106,6 @@ const otpService = createOtpService({
   smtpFrom: process.env.SMTP_FROM,
 });
 
-function contactReasonCode(reason) {
-  if (!reason) return null;
-  if (reason.startsWith('Phone numbers')) return 'phone_number';
-  if (reason.startsWith('Social media')) return 'social_handle';
-  if (reason.startsWith('Encoded')) return 'coded_text';
-  if (reason.startsWith('Email addresses')) return 'link_or_domain';
-  return null;
-}
-
 function getBearerToken(req) {
   const authorization = req.get('authorization') || '';
   const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
@@ -135,91 +118,6 @@ async function getAuthenticatedUser(req) {
   const { data, error } = await supabaseAdmin.auth.getUser(token);
   if (error || !data?.user) return null;
   return data.user;
-}
-
-class ImageScreeningError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function decodeImagePayload(value) {
-  if (typeof value !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
-    throw new ImageScreeningError(400, 'Choose a valid JPG or PNG image.');
-  }
-  const buffer = Buffer.from(value, 'base64');
-  if (!buffer.length) throw new ImageScreeningError(400, 'The selected image is empty.');
-  if (buffer.length > MAX_IMAGE_BYTES) {
-    throw new ImageScreeningError(413, 'Images must be 5 MB or smaller.');
-  }
-  return buffer;
-}
-
-async function getContactReason(text) {
-  const { data, error } = await supabaseAdmin.rpc('contact_sharing_reason', {
-    p_text: text,
-  });
-  if (error) throw error;
-  return data || contactReasonCode(detectContactSharing(text));
-}
-
-async function recordModerationEvent(userId, surface, reasonCode) {
-  const { error } = surface === 'umalaya_image_ocr'
-    ? await supabaseAdmin.rpc('record_umalaya_image_moderation_event', {
-        p_user_id: userId,
-        p_reason_code: reasonCode,
-      })
-    : await supabaseAdmin.rpc('record_campus_module_moderation_event', {
-        p_user_id: userId,
-        p_surface: surface,
-        p_reason_code: reasonCode,
-      });
-  if (error) throw error;
-}
-
-async function screenUploadedImage(buffer, sourceContentType, userId, moderationSurface) {
-  if (activeImageScans >= MAX_CONCURRENT_IMAGE_SCANS) {
-    throw new ImageScreeningError(429, 'Photo screening is busy. Please try again shortly.');
-  }
-
-  activeImageScans += 1;
-  try {
-    let inspectedImage;
-    try {
-      inspectedImage = await inspectImage(buffer);
-    } catch (error) {
-      if (error instanceof InvalidImageError) {
-        throw new ImageScreeningError(400, error.message);
-      }
-      throw error;
-    }
-
-    if (sourceContentType !== inspectedImage.sourceContentType) {
-      throw new ImageScreeningError(400, 'The selected image type could not be verified.');
-    }
-    if (inspectedImage.text.length > 20_000) {
-      throw new ImageScreeningError(422, 'The image contains too much text to screen safely.');
-    }
-    if (inspectedImage.text && inspectedImage.confidence < 20) {
-      throw new ImageScreeningError(422, 'Image text could not be screened clearly. Choose a clearer photo.');
-    }
-
-    let reasonCode = inspectedImage.hasQrCode ? 'coded_text' : null;
-    if (!reasonCode && inspectedImage.text) {
-      reasonCode = await getContactReason(inspectedImage.text);
-    }
-    if (reasonCode) {
-      await recordModerationEvent(userId, moderationSurface, reasonCode);
-      throw new ImageScreeningError(
-        422,
-        'This photo appears to contain contact details, a social handle, or a code. It was not sent.'
-      );
-    }
-    return inspectedImage;
-  } finally {
-    activeImageScans -= 1;
-  }
 }
 
 function isLocalDiagnosticRequest(req) {
@@ -297,92 +195,9 @@ app.post('/api/payments/paylor-callback', async (req, res) => {
   }
 });
 
-app.post('/api/umalaya/upload-image', async (req, res) => {
-  let uploadedPath = null;
-  try {
-    if (!supabaseAdmin) {
-      return res.status(503).json({ error: 'Image sharing is unavailable because Supabase is not configured.' });
-    }
-
-    const user = await getAuthenticatedUser(req);
-    if (!user) return res.status(401).json({ error: 'Sign in again before sending a photo.' });
-
-    const recipientCode = String(req.body?.recipientUserCode || '').trim().toUpperCase();
-    const imageBase64 = req.body?.imageBase64;
-    if (!/^KYU-[A-F0-9]{12}$/.test(recipientCode)) {
-      return res.status(400).json({ error: 'Choose a valid Umalaya conversation before sending a photo.' });
-    }
-    const imageBuffer = decodeImagePayload(imageBase64);
-
-    const { data: recipient, error: recipientError } = await supabaseAdmin
-      .from('profiles')
-      .select('id')
-      .eq('user_code', recipientCode)
-      .eq('is_suspended', false)
-      .maybeSingle();
-    if (recipientError) throw recipientError;
-    if (!recipient || recipient.id === user.id) {
-      return res.status(404).json({ error: 'That Umalaya conversation could not be found.' });
-    }
-
-    const inspectedImage = await screenUploadedImage(
-      imageBuffer,
-      req.body?.contentType,
-      user.id,
-      'umalaya_image_ocr'
-    );
-    if (inspectedImage.sanitizedImage.length > MAX_IMAGE_BYTES) {
-      return res.status(413).json({ error: 'The screened photo is too large to store safely.' });
-    }
-
-    uploadedPath = `${user.id}/${recipient.id}/${crypto.randomUUID()}.jpg`;
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from(UMALAYA_MEDIA_BUCKET)
-      .upload(uploadedPath, inspectedImage.sanitizedImage, {
-        contentType: inspectedImage.contentType,
-        cacheControl: '0',
-        upsert: false,
-      });
-    if (uploadError) throw uploadError;
-
-    const { data: messageId, error: messageError } = await supabaseAdmin.rpc(
-      'send_umalaya_image_message_from_server',
-      {
-        p_sender_id: user.id,
-        p_recipient_user_code: recipientCode,
-        p_image_path: uploadedPath,
-      }
-    );
-    if (messageError) {
-      const { error: cleanupError } = await supabaseAdmin.storage
-        .from(UMALAYA_MEDIA_BUCKET)
-        .remove([uploadedPath]);
-      if (cleanupError) {
-        console.error('Could not remove an undelivered Umalaya photo:', cleanupError.code || 'storage error');
-      }
-      uploadedPath = null;
-      throw messageError;
-    }
-
-    uploadedPath = null;
-    return res.json({ ok: true, messageId });
-  } catch (error) {
-    if (error instanceof ImageScreeningError) {
-      return res.status(error.status).json({ error: error.message });
-    }
-    if (uploadedPath && supabaseAdmin) {
-      const { error: cleanupError } = await supabaseAdmin.storage
-        .from(UMALAYA_MEDIA_BUCKET)
-        .remove([uploadedPath]);
-      if (cleanupError) {
-        console.error('Could not remove an undelivered Umalaya photo:', cleanupError.code || 'storage error');
-      }
-    }
-    console.error('Umalaya photo could not be sent:', error?.code || 'service error');
-    return res.status(503).json({
-      error: 'Photo screening or delivery is unavailable. Confirm the required Supabase migrations and try again.',
-    });
-  }
+// Photos and videos are not allowed in Umalaya chats. Older photos can still be viewed below.
+app.post('/api/umalaya/upload-image', (_req, res) => {
+  res.status(403).json({ error: 'Photos and videos are not allowed in Umalaya chats.' });
 });
 
 app.get('/api/umalaya/images/:messageId', async (req, res) => {
@@ -429,127 +244,6 @@ app.get('/api/umalaya/images/:messageId', async (req, res) => {
   } catch (error) {
     console.error('Umalaya photo could not be loaded:', error?.code || error?.message || 'Unknown error');
     return res.status(503).json({ error: 'The photo could not be loaded. Please try again.' });
-  }
-});
-
-app.post('/api/trending-movies/upload-image', async (req, res) => {
-  let uploadedPath = null;
-  try {
-    if (!supabaseAdmin) {
-      return res.status(503).json({ error: 'Trending Movies is unavailable because Supabase is not configured.' });
-    }
-
-    const user = await getAuthenticatedUser(req);
-    if (!user) return res.status(401).json({ error: 'Sign in again before uploading a movie poster.' });
-
-    const title = String(req.body?.title || '').trim();
-    if (title.length < 1 || title.length > 120) {
-      return res.status(400).json({ error: 'Movie titles must be 1 to 120 characters.' });
-    }
-
-    const titleReason = await getContactReason(title);
-    if (titleReason) {
-      await recordModerationEvent(user.id, 'trending_movie_title', titleReason);
-      return res.status(422).json({ error: 'Contact details, links, and social handles are prohibited.' });
-    }
-
-    const imageBuffer = decodeImagePayload(req.body?.imageBase64);
-    const inspectedImage = await screenUploadedImage(
-      imageBuffer,
-      req.body?.contentType,
-      user.id,
-      'trending_movie_image'
-    );
-    if (inspectedImage.sanitizedImage.length > MAX_IMAGE_BYTES) {
-      return res.status(413).json({ error: 'The screened poster is too large to store safely.' });
-    }
-
-    uploadedPath = `${crypto.randomUUID()}.jpg`;
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from(TRENDING_MOVIES_BUCKET)
-      .upload(uploadedPath, inspectedImage.sanitizedImage, {
-        contentType: 'image/jpeg',
-        cacheControl: '0',
-        upsert: false,
-      });
-    if (uploadError) throw uploadError;
-
-    const { data: movieId, error: movieError } = await supabaseAdmin.rpc(
-      'create_trending_movie_from_server',
-      {
-        p_creator_id: user.id,
-        p_title: title,
-        p_image_path: uploadedPath,
-      }
-    );
-    if (movieError) {
-      const { error: cleanupError } = await supabaseAdmin.storage
-        .from(TRENDING_MOVIES_BUCKET)
-        .remove([uploadedPath]);
-      if (cleanupError) {
-        console.error('Could not remove an unlisted movie poster:', cleanupError.code || 'storage error');
-      }
-      uploadedPath = null;
-      throw movieError;
-    }
-
-    uploadedPath = null;
-    return res.json({ ok: true, movieId });
-  } catch (error) {
-    if (error instanceof ImageScreeningError) {
-      return res.status(error.status).json({ error: error.message });
-    }
-    if (uploadedPath && supabaseAdmin) {
-      const { error: cleanupError } = await supabaseAdmin.storage
-        .from(TRENDING_MOVIES_BUCKET)
-        .remove([uploadedPath]);
-      if (cleanupError) {
-        console.error('Could not remove an unlisted movie poster:', cleanupError.code || 'storage error');
-      }
-    }
-    console.error('Trending movie poster could not be uploaded:', error?.code || 'service error');
-    return res.status(503).json({
-      error: 'Poster screening or delivery is unavailable. Confirm the campus module migration and try again.',
-    });
-  }
-});
-
-app.get('/api/trending-movies/images/:movieId', async (req, res) => {
-  try {
-    if (!supabaseAdmin) {
-      return res.status(503).json({ error: 'Trending Movies images are unavailable.' });
-    }
-
-    const user = await getAuthenticatedUser(req);
-    if (!user) return res.status(401).json({ error: 'Sign in again to view this poster.' });
-
-    const movieId = String(req.params.movieId || '');
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(movieId)) {
-      return res.status(404).json({ error: 'Movie poster not found.' });
-    }
-
-    const { data: movie, error: movieError } = await supabaseAdmin
-      .from('trending_movies')
-      .select('image_path')
-      .eq('id', movieId)
-      .maybeSingle();
-    if (movieError) throw movieError;
-    if (!movie?.image_path) return res.status(404).json({ error: 'Movie poster not found.' });
-
-    const { data: poster, error: downloadError } = await supabaseAdmin.storage
-      .from(TRENDING_MOVIES_BUCKET)
-      .download(movie.image_path);
-    if (downloadError || !poster) throw downloadError || new Error('Poster storage returned no image.');
-
-    res
-      .status(200)
-      .set('Content-Type', 'image/jpeg')
-      .set('Cache-Control', 'private, no-store')
-      .set('X-Content-Type-Options', 'nosniff')
-      .send(Buffer.from(await poster.arrayBuffer()));
-  } catch (error) {
-    console.error('Trending movie poster could not be loaded:', error?.code || 'service error');
-    return res.status(503).json({ error: 'The movie poster could not be loaded. Please try again.' });
   }
 });
 

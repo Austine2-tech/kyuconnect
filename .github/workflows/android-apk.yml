@@ -39,6 +39,8 @@ jobs:
         run: |
           npm run build
           npx --yes @capacitor/cli@7 add android
+          pip install --quiet pillow
+          python3 scripts/make_android_icons.py
           npx --yes @capacitor/cli@7 sync android
 
       - name: Build installable APK

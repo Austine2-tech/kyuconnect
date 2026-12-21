@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ImagePlus, MessageCircle, Send, ShieldAlert } from 'lucide-react';
+import { AlertCircle, Ban, Check, CheckCheck, ImagePlus, MessageCircle, Send, ShieldAlert, UserRound } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE } from '../lib/contactSafety';
 
@@ -7,32 +7,83 @@ const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
 const OTP_API_URL = import.meta.env.DEV
   ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
   : '';
-const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // size of the original photo the member may pick
-// Vercel rejects request bodies over ~4.5 MB and base64 adds a third, so photos are
-// shrunk in the browser to at most this many bytes before upload.
-const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
-const MAX_UPLOAD_DIMENSION = 2400;
+// Photos and videos in normal private chats go straight to private storage (never through the API,
+// which has a small request-size limit). Umalaya chats do not allow photos or videos.
+const DM_MEDIA_BUCKET = 'dm-media';
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const MEDIA_TYPES = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
 
-async function prepareImageForUpload(file) {
-  if (file.size <= MAX_UPLOAD_BYTES && file.type === 'image/jpeg') return file;
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) throw new Error('This photo could not be read. Try a different JPG or PNG.');
-  const scale = Math.min(1, MAX_UPLOAD_DIMENSION / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close?.();
-  for (const quality of [0.88, 0.8, 0.7, 0.6, 0.5]) {
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-    if (blob && blob.size <= MAX_UPLOAD_BYTES) {
-      return new File([blob], 'photo.jpg', { type: 'image/jpeg' });
+function isVideoPath(path) {
+  return /\.(mp4|webm|mov)$/i.test(path || '');
+}
+
+function PartnerAvatar({ path, name, size = 'h-8 w-8' }) {
+  const [source, setSource] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!path) return undefined;
+    if (/^https?:\/\//i.test(path)) {
+      Promise.resolve().then(() => active && setSource(path));
+    } else {
+      supabase.storage
+        .from('profile-photos')
+        .createSignedUrl(path, 3600)
+        .then(({ data }) => {
+          if (active) setSource(data?.signedUrl || '');
+        });
     }
-  }
-  throw new Error('This photo is too detailed to send. Try a smaller one.');
+    return () => {
+      active = false;
+    };
+  }, [path]);
+
+  return (
+    <span className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126]`}>
+      {source && path ? (
+        <img src={source} alt={name ? `${name} profile` : 'Member profile'} className="h-full w-full object-cover" />
+      ) : (
+        <UserRound className="h-4 w-4 text-slate-500" aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
+function DirectMessageMedia({ path }) {
+  const [source, setSource] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    supabase.storage
+      .from(DM_MEDIA_BUCKET)
+      .createSignedUrl(path, 3600)
+      .then(({ data, error: signError }) => {
+        if (!active) return;
+        if (signError || !data?.signedUrl) setError('This attachment could not be loaded.');
+        else setSource(data.signedUrl);
+      });
+    return () => {
+      active = false;
+    };
+  }, [path]);
+
+  if (error) return <p role="alert" className="mt-2 text-xs text-rose-200">{error}</p>;
+  if (!source) return <p className="mt-2 text-xs text-slate-400">Loading attachment...</p>;
+  return isVideoPath(path) ? (
+    <video src={source} controls preload="metadata" playsInline className="mt-2 max-h-72 max-w-full rounded-lg" />
+  ) : (
+    <img src={source} alt="Chat attachment" className="mt-2 max-h-72 max-w-full rounded-lg object-contain" loading="lazy" />
+  );
 }
 
 function PrivateChatImage({ messageId }) {
@@ -103,6 +154,7 @@ export default function DirectMessagesHub({
   const [sending, setSending] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
+  const [blocks, setBlocks] = useState([]);
 
   const fetchMessages = useCallback(async () => {
     if (!supabase) throw new Error('Messaging is unavailable because Supabase is not configured.');
@@ -152,17 +204,74 @@ export default function DirectMessagesHub({
   const conversations = useMemo(() => {
     const latestByPartner = new Map();
     for (const message of messages) {
-      if (!latestByPartner.has(message.partner_user_code)) {
-        latestByPartner.set(message.partner_user_code, message);
+      const entry = latestByPartner.get(message.partner_user_code);
+      if (!entry) {
+        latestByPartner.set(message.partner_user_code, {
+          ...message,
+          unread: !message.is_mine && !message.read_at ? 1 : 0,
+        });
+      } else if (!message.is_mine && !message.read_at) {
+        entry.unread += 1;
       }
     }
     return Array.from(latestByPartner.values());
   }, [messages]);
 
+  const partnerInfo = useMemo(
+    () => messages.find((message) => message.partner_user_code === partnerCode) || null,
+    [messages, partnerCode]
+  );
+  const partnerLabel = partnerInfo?.partner_full_name || partnerCode;
+  const isBlocked = blocks.some((block) => block.partner_code === partnerCode);
+
   const activeThread = useMemo(
     () => messages.filter((message) => message.partner_user_code === partnerCode).slice().reverse(),
     [messages, partnerCode]
   );
+
+  const loadBlocks = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase.rpc('get_my_blocks', { p_context: context });
+    setBlocks(data || []);
+  }, [context]);
+
+  useEffect(() => {
+    Promise.resolve().then(loadBlocks);
+  }, [loadBlocks]);
+
+  // Opening a conversation marks the other person's messages as read (they see "Seen").
+  const unreadInOpenThread = messages.some(
+    (message) => message.partner_user_code === partnerCode && !message.is_mine && !message.read_at
+  );
+  useEffect(() => {
+    if (!supabase || !partnerCode || !unreadInOpenThread) return;
+    supabase
+      .rpc('mark_messages_read', { p_partner_code: partnerCode, p_context: context })
+      .then(() => loadMessages());
+  }, [partnerCode, unreadInOpenThread, context, loadMessages]);
+
+  // Pick up new messages and "Seen" updates without a refresh.
+  useEffect(() => {
+    const timer = window.setInterval(() => loadMessages(), 15000);
+    return () => window.clearInterval(timer);
+  }, [loadMessages]);
+
+  async function handleToggleBlock() {
+    if (!supabase || !partnerCode) return;
+    const action = isBlocked ? 'unblock_member' : 'block_member';
+    if (!isBlocked && !window.confirm('Block this member? You will not see or receive each other\'s messages.')) {
+      return;
+    }
+    const { error: blockError } = await supabase.rpc(action, {
+      p_partner_code: partnerCode,
+      p_context: context,
+    });
+    if (blockError) {
+      setError(blockError.message || 'Could not update the block.');
+      return;
+    }
+    await Promise.all([loadBlocks(), loadMessages()]);
+  }
 
   async function handleSendMessage(event) {
     event.preventDefault();
@@ -195,70 +304,47 @@ export default function DirectMessagesHub({
     }
   }
 
-  async function handleSendImage(file) {
-    if (!supabase || uploadingImage || sending) return;
-    if (file.size > MAX_IMAGE_BYTES) {
-      setError('Photos must be 15 MB or smaller.');
+  async function handleSendMedia(file) {
+    if (!supabase || uploadingImage || sending || context !== 'direct') return;
+    const extension = MEDIA_TYPES[file.type];
+    if (!extension) {
+      setError('Choose a JPG, PNG, WebP or GIF photo, or an MP4, WebM or MOV video.');
       return;
     }
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
-      setError('Choose a JPG or PNG photo.');
+    const isVideo = file.type.startsWith('video/');
+    if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES)) {
+      setError(isVideo ? 'Videos must be 100 MB or smaller.' : 'Photos must be 15 MB or smaller.');
       return;
     }
 
     setUploadingImage(true);
     setError('');
+    let uploadedPath = '';
     try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      const token = sessionData.session?.access_token;
-      if (!token) throw new Error('Sign in again before sending a photo.');
-
-      const uploadFile = await prepareImageForUpload(file);
-      const imageBase64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('The selected photo could not be read.'));
-        reader.onload = () => {
-          if (typeof reader.result !== 'string') {
-            reject(new Error('The selected photo could not be read.'));
-            return;
-          }
-          resolve(reader.result.slice(reader.result.indexOf(',') + 1));
-        };
-        reader.readAsDataURL(uploadFile);
-      });
-
-      const response = await fetch(`${OTP_API_URL}/api/umalaya/upload-image`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          recipientUserCode: partnerCode.trim().toUpperCase(),
-          contentType: uploadFile.type,
-          imageBase64,
-        }),
-      });
-      const rawBody = await response.text();
-      let result = null;
-      try {
-        result = JSON.parse(rawBody);
-      } catch {
-        // The server answered with a web page instead of JSON (API not deployed/reachable, or too large).
-      }
-      if (!result) {
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData?.user) throw new Error('Sign in again before sending media.');
+      uploadedPath = `${userData.user.id}/${crypto.randomUUID()}.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from(DM_MEDIA_BUCKET)
+        .upload(uploadedPath, file, { contentType: file.type, cacheControl: '3600', upsert: false });
+      if (uploadError) {
+        uploadedPath = '';
         throw new Error(
-          response.status === 413
-            ? 'This photo is too large to send. Try a smaller one.'
-            : `The photo service is unavailable right now (status ${response.status}). Please try again shortly.`
+          /exceeded|too large|413/i.test(uploadError.message || '')
+            ? 'This file is larger than the storage limit allows. Try a smaller one.'
+            : uploadError.message || 'The file could not be uploaded.'
         );
       }
-      if (!response.ok) throw new Error(result.error || 'The photo could not be sent.');
-
+      const { error: sendError } = await supabase.rpc('send_direct_media_message', {
+        p_recipient_user_code: partnerCode.trim().toUpperCase(),
+        p_media_path: uploadedPath,
+      });
+      if (sendError) throw sendError;
+      uploadedPath = '';
       await loadMessages();
     } catch (uploadError) {
-      setError(uploadError.message || 'The photo could not be sent.');
+      if (uploadedPath) await supabase.storage.from(DM_MEDIA_BUCKET).remove([uploadedPath]);
+      setError(uploadError.message || 'The attachment could not be sent.');
     } finally {
       setUploadingImage(false);
     }
@@ -276,16 +362,17 @@ export default function DirectMessagesHub({
         <p className="mt-1 text-xs text-slate-400">
           {hideIdentity
             ? 'Continue the conversation without displaying member names or IDs. Admins cannot read messages.'
-            : 'Members are identified by anonymous ID. Admins cannot read direct messages.'}
+            : 'Send text, photos and videos. Admins cannot read direct messages.'}
         </p>
       </header>
 
       <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-100">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
         <p>
-          {CONTACT_SHARING_NOTICE} Text is checked before sending. In Umalaya, photos are screened
-          for readable contact details and QR codes; screening failures are denied. OCR can miss
-          small or deliberately obscured text.
+          {CONTACT_SHARING_NOTICE} Text is checked before sending.{' '}
+          {context === 'umalaya'
+            ? 'Photos and videos are not allowed in Umalaya chats.'
+            : 'You can send photos and videos in private messages.'}
         </p>
       </div>
 
@@ -301,7 +388,7 @@ export default function DirectMessagesHub({
           {!hideIdentity && (
             <>
               <label htmlFor="message-partner-code" className="block text-xs font-medium text-slate-300">
-                Start a chat by anonymous ID
+                Start a chat by member ID
               </label>
               <form
                 onSubmit={(event) => {
@@ -344,28 +431,83 @@ export default function DirectMessagesHub({
                       : 'text-slate-300 hover:bg-[#151a31]'
                   }`}
                 >
-                  <span className="block font-semibold">
-                    {hideIdentity ? 'Anonymous conversation' : message.partner_user_code}
-                  </span>
-                  <span className="mt-1 block truncate text-slate-400">
-                    {message.has_image ? 'Photo attachment' : message.body}
+                  <span className="flex items-center gap-2">
+                    {!hideIdentity && (
+                      <PartnerAvatar path={message.partner_avatar_url} name={message.partner_full_name} />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">
+                        {hideIdentity
+                          ? `Anonymous · ${message.partner_user_code}`
+                          : message.partner_full_name || message.partner_user_code}
+                      </span>
+                      <span className="mt-0.5 block truncate text-slate-400">
+                        {message.has_image ? 'Attachment' : message.body}
+                      </span>
+                    </span>
+                    {message.unread > 0 && (
+                      <span
+                        aria-label={`${message.unread} unread`}
+                        className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                      >
+                        {message.unread}
+                      </span>
+                    )}
                   </span>
                 </button>
               ))
             )}
           </div>
+
+          {blocks.length > 0 && (
+            <div className="rounded-lg border border-slate-800 p-2 text-xs">
+              <p className="mb-1 font-semibold text-slate-300">Blocked members</p>
+              {blocks.map((block) => (
+                <div key={block.partner_code} className="flex items-center justify-between gap-2 py-1 text-slate-400">
+                  <span className="truncate">{block.partner_name || block.partner_code}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await supabase.rpc('unblock_member', { p_partner_code: block.partner_code, p_context: context });
+                      await Promise.all([loadBlocks(), loadMessages()]);
+                    }}
+                    className="rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-200 hover:border-purple-500/60"
+                  >
+                    Unblock
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </aside>
 
         <div className="flex min-h-72 flex-col rounded-lg border border-slate-800">
-          <div className="border-b border-slate-800 px-3 py-2 text-xs font-semibold text-purple-200">
-            {hideIdentity
-              ? 'Anonymous conversation'
-              : partnerCode || 'Choose a member ID to chat'}
+          <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-2 text-xs font-semibold text-purple-200">
+            {!hideIdentity && partnerCode && (
+              <PartnerAvatar path={partnerInfo?.partner_avatar_url} name={partnerInfo?.partner_full_name} />
+            )}
+            <span className="min-w-0 flex-1 truncate">
+              {hideIdentity
+                ? partnerCode
+                  ? `Anonymous · ${partnerCode}`
+                  : 'Anonymous conversation'
+                : partnerLabel || 'Choose a member to chat'}
+            </span>
+            {partnerCode && (
+              <button
+                type="button"
+                onClick={handleToggleBlock}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-950/40"
+              >
+                <Ban className="h-3 w-3" aria-hidden="true" />
+                {isBlocked ? 'Unblock' : 'Block'}
+              </button>
+            )}
           </div>
           <div className="flex-1 space-y-2 overflow-y-auto p-3">
             {!partnerCode ? (
               <p className="py-8 text-center text-xs text-slate-500">
-                Open a conversation from a member profile or enter their anonymous ID.
+                Open a conversation from a member profile, or enter their member ID.
               </p>
             ) : activeThread.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-500">No messages in this conversation yet.</p>
@@ -383,16 +525,28 @@ export default function DirectMessagesHub({
                     {message.is_mine
                       ? 'You'
                       : hideIdentity
-                        ? 'Member'
-                        : message.sender_user_code}
+                        ? 'Anonymous member'
+                        : message.sender_full_name || message.sender_user_code}
                   </p>
-                  {message.has_image ? (
+                  {message.media_path ? (
+                    <DirectMessageMedia path={message.media_path} />
+                  ) : message.has_image ? (
                     <PrivateChatImage messageId={message.message_id} />
                   ) : (
                     <p className="whitespace-pre-wrap break-words">{message.body}</p>
                   )}
-                  <p className="mt-1 text-right text-[10px] text-slate-500">
+                  <p className="mt-1 flex items-center justify-end gap-1 text-[10px] text-slate-500">
                     {new Date(message.created_at).toLocaleString()}
+                    {message.is_mine &&
+                      (message.read_at ? (
+                        <span className="inline-flex items-center gap-0.5 text-sky-300">
+                          <CheckCheck className="h-3 w-3" aria-hidden="true" /> Seen
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-0.5">
+                          <Check className="h-3 w-3" aria-hidden="true" /> Sent
+                        </span>
+                      ))}
                   </p>
                 </div>
               ))
@@ -404,34 +558,34 @@ export default function DirectMessagesHub({
               onChange={(event) => setDraft(event.target.value)}
               maxLength={2000}
               rows={2}
-              disabled={!partnerCode || sending || uploadingImage}
+              disabled={!partnerCode || isBlocked || sending || uploadingImage}
               placeholder="Write an in-app message (no contact details or handles)..."
               className="min-w-0 flex-1 resize-none rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500 disabled:opacity-50"
             />
-            {context === 'umalaya' && (
+            {context === 'direct' && (
               <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-purple-500/50 px-3 py-2 text-xs font-semibold text-purple-200 hover:bg-purple-900/30 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                 <ImagePlus className="h-4 w-4" />
-                <span className="sr-only">Send a screened photo</span>
+                <span className="sr-only">Send a photo or video</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png"
+                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                   className="sr-only"
-                  disabled={!partnerCode || sending || uploadingImage}
+                  disabled={!partnerCode || isBlocked || sending || uploadingImage}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = '';
-                    if (file) handleSendImage(file);
+                    if (file) handleSendMedia(file);
                   }}
                 />
               </label>
             )}
             <button
               type="submit"
-              disabled={!partnerCode || !draft.trim() || sending || uploadingImage}
+              disabled={!partnerCode || isBlocked || !draft.trim() || sending || uploadingImage}
               className="inline-flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              {uploadingImage ? 'Screening photo' : sending ? 'Sending' : 'Send'}
+              {uploadingImage ? 'Uploading' : sending ? 'Sending' : 'Send'}
             </button>
           </form>
         </div>

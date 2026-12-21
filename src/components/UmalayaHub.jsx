@@ -21,10 +21,8 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
 
   const [subTab, setSubTab] = useState('listings'); // 'listings' | 'chat' | 'apply'
   const [listings, setListings] = useState([]);
-  const [profilesMap, setProfilesMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [chatPartnerCode, setChatPartnerCode] = useState('');
-  const [chatPartnerId, setChatPartnerId] = useState('');
 
   // Apply to Umalaya form state
   const [gender, setGender] = useState('');
@@ -39,32 +37,16 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
     if (!supabase || !user) return;
     setLoading(true);
 
-    const [{ data: listData, error: listError }, { data: profData, error: profileError }] = await Promise.all([
-      supabase
-        .from('umalaya_listings')
-        .select('*')
-        .eq('is_active', true)
-        .order('updated_at', { ascending: false }),
-      supabase
-        .from('profiles')
-        .select('id, user_code, is_kyu_verified'),
-    ]);
-
-    if (listError || profileError) {
-      setFeedback({
-        type: 'error',
-        text: (listError || profileError).message || 'Could not load Umalaya.',
-      });
+    // Listings come from a function that never returns the owner's id, so they cannot be
+    // matched to a profile or a real name.
+    const { data: listData, error: listError } = await supabase.rpc('get_umalaya_listings');
+    if (listError) {
+      setFeedback({ type: 'error', text: listError.message || 'Could not load Umalaya.' });
     }
-    const pMap = {};
-    (profData || []).forEach((p) => {
-      pMap[p.id] = p;
-    });
-    setProfilesMap(pMap);
     setListings(listData || []);
 
     // Pre-fill user's own listing if they already applied
-    const myListing = (listData || []).find((l) => l.user_id === user.id);
+    const myListing = (listData || []).find((l) => l.is_mine);
     if (myListing) {
       setGender(myListing.gender || '');
       setLocation(myListing.location || '');
@@ -91,6 +73,18 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
       });
       return;
     }
+    if (bio.trim().length < 5) {
+      setFeedback({ type: 'error', text: 'Your bio is too short. Please write at least 5 characters.' });
+      return;
+    }
+    if (bio.trim().length > 300) {
+      setFeedback({ type: 'error', text: 'Your bio is too long. Please keep it to 300 characters or fewer.' });
+      return;
+    }
+    if (location.trim().length < 2) {
+      setFeedback({ type: 'error', text: 'Please enter a location with at least 2 characters.' });
+      return;
+    }
 
     setSavingListing(true);
     try {
@@ -104,19 +98,12 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
         return;
       }
 
-      const { error } = await supabase.from('umalaya_listings').upsert(
-        {
-          user_id: user.id,
-          photo_url: null,
-          gender: gender.trim(),
-          location: location.trim(),
-          intent_type: intentType,
-          bio: bio.trim(),
-          is_active: true,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id' }
-      );
+      const { error } = await supabase.rpc('save_umalaya_listing', {
+        p_gender: gender.trim(),
+        p_location: location.trim(),
+        p_intent_type: intentType,
+        p_bio: bio.trim(),
+      });
       if (error) throw error;
 
       setFeedback({
@@ -138,9 +125,8 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
     if (!error) await loadUmalaya();
   }
 
-  function openChatWithPartner(partnerCode, partnerId) {
+  function openChatWithPartner(partnerCode) {
     setChatPartnerCode(partnerCode);
-    setChatPartnerId(partnerId);
     setFeedback(null);
     setSubTab('chat');
   }
@@ -230,8 +216,7 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
             </div>
           ) : (
             listings.map((item) => {
-              const member = profilesMap[item.user_id];
-              const isMine = item.user_id === user?.id;
+              const isMine = Boolean(item.is_mine);
               const canDelete = isMine || isAdmin;
 
               return (
@@ -242,8 +227,8 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <h3 className="text-sm font-semibold text-white">Anonymous member</h3>
-                        {member?.is_kyu_verified && (
+                        <h3 className="text-sm font-semibold text-white">Anonymous {item.anon_id ? `· ${item.anon_id}` : "member"}</h3>
+                        {item.is_verified && (
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                         )}
                       </div>
@@ -286,10 +271,7 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
                       <button
                         type="button"
-                        onClick={() => member && onReportUser?.({
-                          id: item.user_id,
-                          user_code: member.user_code,
-                        })}
+                        onClick={() => onReportUser?.({ umalaya_id: item.anon_id })}
                         className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer"
                       >
                         <Flag className="h-3 w-3" /> Report
@@ -298,7 +280,7 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => openChatWithPartner(member?.user_code, item.user_id)}
+                          onClick={() => openChatWithPartner(item.anon_id)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[#0d1126] border border-purple-500/40 hover:border-pink-400 px-3 py-1.5 text-xs font-semibold text-purple-200 transition cursor-pointer"
                         >
                           <MessageCircle className="h-3.5 w-3.5 text-pink-400" /> Message
@@ -324,12 +306,12 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
             />
             <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
               <p className="text-xs text-amber-100">
-                Have both agreed to meet? Request an admin-assisted contact exchange for KES 300.
+                Have both agreed to meet? Request an admin-assisted contact exchange for KES 100.
                 Admins verify payment and agreement; contact details are not shared in chat.
               </p>
               <button
                 type="button"
-                onClick={() => onRequestContactExchange?.(chatPartnerId)}
+                onClick={() => onRequestContactExchange?.(chatPartnerCode)}
                 className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
               >
                 Request Contact Exchange
@@ -417,6 +399,13 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
               placeholder="Describe your vibe, availability, and what kind of partner you're looking for..."
               className="w-full rounded-xl bg-[#0d1126] border border-slate-800 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none resize-none"
             />
+            <p
+              className={`mt-1 text-right text-[11px] ${
+                bio.trim().length > 0 && bio.trim().length < 5 ? 'text-amber-300' : 'text-slate-500'
+              }`}
+            >
+              {bio.trim().length}/300 (minimum 5)
+            </p>
           </div>
 
           <button
