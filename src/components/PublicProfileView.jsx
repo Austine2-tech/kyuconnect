@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, MessageCircle, ShieldCheck, UserCheck, UserPlus, UserRound } from 'lucide-react';
+import { ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 
 export default function PublicProfileView({
@@ -37,7 +38,7 @@ export default function PublicProfileView({
         if (!result) setError('This member profile could not be found.');
         if (result?.avatar_url) {
           if (result.avatar_url.startsWith('http')) {
-            setAvatarUrl(result.avatar_url);
+            setAvatarUrl(ikImage(result.avatar_url, 400));
           } else {
             const { data: avatar, error: avatarError } = await supabase.storage
               .from('profile-photos')

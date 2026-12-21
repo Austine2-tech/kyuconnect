@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, Ban, Check, CheckCheck, MessageCircle, Paperclip, Plus, Send, ShieldAlert, UserRound } from 'lucide-react';
+import { ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE } from '../lib/contactSafety';
 
@@ -33,7 +34,7 @@ function PartnerAvatar({ path, name, size = 'h-8 w-8' }) {
     let active = true;
     if (!path) return undefined;
     if (/^https?:\/\//i.test(path)) {
-      Promise.resolve().then(() => active && setSource(path));
+      Promise.resolve().then(() => active && setSource(ikImage(path, 120)));
     } else {
       supabase.storage
         .from('profile-photos')
@@ -143,13 +144,14 @@ function PrivateChatImage({ messageId }) {
 
 export default function DirectMessagesHub({
   initialPartnerCode = '',
+  initialDraft = '',
   context = 'direct',
   hideIdentity = false,
 }) {
   const [messages, setMessages] = useState([]);
   const [partnerCode, setPartnerCode] = useState(initialPartnerCode);
   const [partnerInput, setPartnerInput] = useState(initialPartnerCode);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initialDraft);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);

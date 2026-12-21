@@ -10,6 +10,7 @@ import {
   ImagePlus,
   X,
 } from 'lucide-react';
+import { uploadToImageKit, ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
@@ -198,6 +199,10 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false, onM
 
       let imageUrl = null;
       if (imageFile) {
+        const ikUploaded = await uploadToImageKit(imageFile, 'marketplace');
+        if (ikUploaded) {
+          imageUrl = ikUploaded;
+        } else {
         const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[imageFile.type];
         const uniqueId = globalThis.crypto?.randomUUID?.();
         if (!uniqueId) throw new Error('This browser cannot securely prepare an item photo upload.');
@@ -216,6 +221,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false, onM
           throw uploadError;
         }
         imageUrl = supabase.storage.from('marketplace-images').getPublicUrl(uploadedImagePath).data.publicUrl;
+        }
       }
 
       const { error } = await supabase.from('marketplace_items').insert({
@@ -572,7 +578,7 @@ export default function CampusMarketplaceHub({ isAdmin: isAdminProp = false, onM
                 <div>
                   {item.image_url && (
                     <img
-                      src={item.image_url}
+                      src={ikImage(item.image_url, 700)}
                       alt={item.item_name}
                       className="max-h-64 w-full bg-[#070a18] object-contain"
                       loading="lazy"

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ImagePlus, MapPin, PackageCheck, Plus, Search, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { uploadToImageKit } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 
 const COLLECTION_LABELS = {
@@ -111,6 +112,10 @@ export default function LostAndFoundHub() {
     try {
       let imageUrl = null;
       if (imageFile) {
+        const ikUploaded = await uploadToImageKit(imageFile, 'lost-found');
+        if (ikUploaded) {
+          imageUrl = ikUploaded;
+        } else {
         const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[imageFile.type];
         const uniqueId = globalThis.crypto?.randomUUID?.();
         if (!uniqueId) throw new Error('This browser cannot securely prepare an item photo upload.');
@@ -129,6 +134,7 @@ export default function LostAndFoundHub() {
           throw uploadError;
         }
         imageUrl = supabase.storage.from('lost-found-images').getPublicUrl(uploadedImagePath).data.publicUrl;
+        }
       }
 
       const { error } = await supabase.from('lost_found_items').insert({
