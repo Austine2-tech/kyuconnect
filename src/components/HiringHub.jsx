@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, BriefcaseBusiness, CheckCircle2, Clock3, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
 
 function Feedback({ feedback }) {
   if (!feedback) return null;
@@ -23,7 +22,7 @@ function Feedback({ feedback }) {
   );
 }
 
-export default function HiringHub() {
+export default function HiringHub({ onMessageMember }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
   const [jobs, setJobs] = useState([]);
@@ -41,6 +40,7 @@ export default function HiringHub() {
   const [submittingJob, setSubmittingJob] = useState(false);
   const [busyJobId, setBusyJobId] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [applicants, setApplicants] = useState([]);
 
   const loadHiringData = useCallback(async () => {
     if (!supabase || !user) {
@@ -53,7 +53,7 @@ export default function HiringHub() {
     const [jobsResult, clearanceResult, applicationResult, ownJobsResult] = await Promise.all([
       supabase
         .from('hiring_jobs')
-        .select('id, role_title, organization, pay_rate, description, status, created_at')
+        .select('id, role_title, organization, pay_rate, description, status, is_approved, created_at')
         .eq('status', 'open')
         .order('created_at', { ascending: false }),
       supabase
@@ -84,8 +84,24 @@ export default function HiringHub() {
         (clearanceResult.data || []).map((request) => [request.job_id, request.status])
       ));
       setApplications(new Set((applicationResult.data || []).map((application) => application.job_id)));
-      setMyJobIds(new Set(ownJobsResult.data || []));
+      const ownIds = ownJobsResult.data || [];
+      setMyJobIds(new Set(ownIds));
       setFeedback(null);
+      if (ownIds.length > 0) {
+        const { data: apps } = await supabase
+          .from('hiring_applications')
+          .select('job_id, applicant_id, application_text')
+          .in('job_id', ownIds);
+        const ids = [...new Set((apps || []).map((a) => a.applicant_id))];
+        let people = {};
+        if (ids.length > 0) {
+          const { data: profs } = await supabase.from('profiles').select('id, user_code, full_name').in('id', ids);
+          people = Object.fromEntries((profs || []).map((p) => [p.id, p]));
+        }
+        setApplicants((apps || []).map((a) => ({ ...a, person: people[a.applicant_id] })));
+      } else {
+        setApplicants([]);
+      }
     }
     setLoading(false);
   }, [user]);
@@ -103,10 +119,6 @@ export default function HiringHub() {
       pay_rate: payRate.trim(),
       description: description.trim(),
     };
-    if (detectContactSharing(Object.values(clean).join('\n'))) {
-      setFeedback({ type: 'error', text: CONTACT_SHARING_NOTICE });
-      return;
-    }
 
     setSubmittingJob(true);
     setFeedback(null);
@@ -131,6 +143,18 @@ export default function HiringHub() {
     }
   }
 
+  async function messageEmployer(job) {
+    const { data, error } = await supabase.rpc('get_hiring_employer_code', { p_job_id: job.id });
+    if (error || !data) {
+      setFeedback({ type: 'error', text: error?.message || 'Could not open the employer chat.' });
+      return;
+    }
+    onMessageMember?.(
+      data,
+      `Hi, I'm interested in the "${job.role_title}" opening on KYU CONNECT Hiring. Could you share more details?`,
+    );
+  }
+
   async function requestClearance(jobId) {
     if (!supabase || busyJobId) return;
     setBusyJobId(jobId);
@@ -153,10 +177,6 @@ export default function HiringHub() {
     event.preventDefault();
     if (!supabase || busyJobId) return;
     const cleanText = applicationText.trim();
-    if (detectContactSharing(cleanText)) {
-      setFeedback({ type: 'error', text: CONTACT_SHARING_NOTICE });
-      return;
-    }
 
     setBusyJobId(jobId);
     setFeedback(null);
@@ -186,7 +206,7 @@ export default function HiringHub() {
             <h1 className="text-lg font-bold">Campus Hiring</h1>
           </div>
           <p className="mt-2 text-xs text-slate-400">
-            Request Admin clearance before submitting any application. Posts and applications stay in-app.
+            Request Admin clearance before submitting any application. 
           </p>
         </div>
         <button
@@ -289,8 +309,43 @@ export default function HiringHub() {
                 </p>
                 <p className="text-[10px] text-slate-500">Posted {new Date(job.created_at).toLocaleString()}</p>
 
+                {!isOwnJob && job.is_approved && onMessageMember && (
+                  <button
+                    type="button"
+                    onClick={() => messageEmployer(job)}
+                    className="rounded-lg border border-cyan-500/40 px-3 py-1.5 text-[11px] font-semibold text-cyan-200"
+                  >
+                    Message employer
+                  </button>
+                )}
+
                 {isOwnJob ? (
-                  <p className="text-[11px] text-slate-400">Your opening</p>
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-slate-400">
+                      Your opening{job.is_approved ? '' : ' · Awaiting admin approval (not yet visible to others)'}
+                    </p>
+                    {job.is_approved &&
+                      applicants.filter((a) => a.job_id === job.id).map((a) => (
+                        <div key={a.applicant_id} className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 text-xs">
+                          <p className="font-semibold text-white">{a.person?.full_name || a.person?.user_code || 'Applicant'}</p>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-slate-300">{a.application_text}</p>
+                          {a.person?.user_code && onMessageMember && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onMessageMember(
+                                  a.person.user_code,
+                                  `Hi, thanks for applying for "${job.role_title}" on KYU CONNECT. I'd like to share more details with you.`,
+                                )
+                              }
+                              className="mt-2 rounded-lg bg-cyan-700 px-3 py-1 text-[11px] font-semibold text-white"
+                            >
+                              Message applicant
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                  </div>
                 ) : hasApplied ? (
                   <p className="flex items-center gap-1.5 text-[11px] text-emerald-300">
                     <CheckCircle2 className="h-3.5 w-3.5" /> Application submitted
@@ -448,6 +503,8 @@ export function HiringClearanceAdminQueue() {
 
   if (!isAdmin) return null;
   return (
+    <>
+    <PendingJobApprovals />
     <section className="space-y-3 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
       <div className="flex items-center gap-2">
         <ShieldCheck className="h-4 w-4 text-cyan-300" />
@@ -494,6 +551,58 @@ export function HiringClearanceAdminQueue() {
             </article>
           ))}
         </div>
+      )}
+    </section>
+    </>
+  );
+}
+
+
+function PendingJobApprovals() {
+  const [jobs, setJobs] = useState([]);
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase.rpc('admin_list_pending_hiring_jobs');
+    setJobs(data || []);
+  }, []);
+
+  useEffect(() => {
+    Promise.resolve().then(load);
+  }, [load]);
+
+  async function decide(jobId, approved) {
+    const { error } = await supabase.rpc('admin_set_hiring_job_approval', { p_job_id: jobId, p_approved: approved });
+    setMessage(error ? error.message : approved ? 'Job approved.' : 'Job unapproved.');
+    await load();
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
+      <div className="flex items-center gap-2">
+        <ShieldCheck className="h-4 w-4 text-cyan-300" />
+        <h2 className="text-sm font-semibold text-white">Job openings awaiting approval</h2>
+      </div>
+      {message && <p className="text-xs text-slate-300">{message}</p>}
+      {jobs.length === 0 ? (
+        <p className="text-xs text-slate-400">No openings are waiting for approval.</p>
+      ) : (
+        jobs.map((job) => (
+          <article key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+            <div>
+              <p className="text-xs font-semibold text-white">{job.role_title}</p>
+              <p className="mt-1 text-[11px] text-slate-400">{job.organization} · {job.pay_rate} · Employer {job.employer_code}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => decide(job.id, true)}
+              className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white"
+            >
+              Approve
+            </button>
+          </article>
+        ))
       )}
     </section>
   );
