@@ -211,18 +211,15 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
     if (!hasLoadedFeedRef.current) setLoading(true);
     setActionError('');
 
+    // Round 1: only what is needed to paint the posts. Everything else fills in afterwards.
     const [
       { data: postsData, error: postsError },
       { data: profilesData, error: profilesError },
-      { data: reactionsData },
-      { data: commentsData },
     ] = await Promise.all([
       supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
         .from('profiles')
         .select('id, user_code, full_name, course, is_kyu_verified, avatar_url, role'),
-      supabase.from('post_reactions').select('*'),
-      supabase.from('post_comments').select('*').order('created_at', { ascending: true }),
     ]);
 
     const loadedPosts = postsData || [];
@@ -242,57 +239,6 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       }
     }
 
-    setPosts(loadedPosts);
-    const mediaPaths = loadedPosts
-      .map((post) => post.image_url)
-      .filter((path) => path && !/^https?:\/\//i.test(path));
-    if (mediaPaths.length) {
-      const { data: signedMedia } = await supabase.storage
-        .from(FEED_MEDIA_BUCKET)
-        .createSignedUrls(mediaPaths, 3600);
-      const nextUrls = {};
-      (signedMedia || []).forEach((item) => {
-        if (item?.path && item.signedUrl) nextUrls[item.path] = item.signedUrl;
-      });
-      setMediaUrls(nextUrls);
-    } else {
-      setMediaUrls({});
-    }
-    setReactions(reactionsData || []);
-    setComments(commentsData || []);
-    if (postsError) {
-      setActionError(`Could not load campus posts: ${postsError.message}`);
-    }
-    if (profilesError) {
-      setActionError(`Could not load member profiles: ${profilesError.message}`);
-    }
-
-    if (loadedPosts.length) {
-      const { data: engagementData, error: engagementLoadError } = await supabase.rpc(
-        'get_post_engagement_counts',
-        { p_post_ids: loadedPosts.map((post) => post.id) }
-      );
-      if (engagementLoadError) {
-        console.error('Unable to load post engagement:', engagementLoadError);
-        setPostEngagement({});
-        setEngagementError(getEngagementErrorMessage(engagementLoadError));
-      } else {
-        const engagementMap = {};
-        (engagementData || []).forEach((item) => {
-          engagementMap[item.post_id] = {
-            repostCount: Number(item.repost_count || 0),
-            viewCount: Number(item.view_count || 0),
-            isRepostedByMe: Boolean(item.is_reposted_by_me),
-          };
-        });
-        setPostEngagement(engagementMap);
-        setEngagementError('');
-      }
-    } else {
-      setPostEngagement({});
-      setEngagementError('');
-    }
-
     const map = {};
     (profilesData || []).forEach((p) => {
       map[p.id] = {
@@ -300,25 +246,110 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
         avatar_display_url: p.avatar_url?.startsWith('http') ? ikImage(p.avatar_url, 120) : '',
       };
     });
+    setPosts(loadedPosts);
+    setProfilesMap(map);
+    if (postsError) {
+      setActionError(`Could not load campus posts: ${postsError.message}`);
+    }
+    if (profilesError) {
+      setActionError(`Could not load member profiles: ${profilesError.message}`);
+    }
+    hasLoadedFeedRef.current = true;
+    setLoading(false);
 
+    // Round 2 (does not block the page): signed media, avatars, reactions, comments, engagement.
+    const postIds = loadedPosts.map((post) => post.id);
+    const mediaPaths = loadedPosts
+      .map((post) => post.image_url)
+      .filter((path) => path && !/^https?:\/\//i.test(path));
     const storedAvatars = (profilesData || []).filter(
       (member) => member.avatar_url && !member.avatar_url.startsWith('http')
     );
+
+    const tasks = [];
+
+    tasks.push(
+      mediaPaths.length
+        ? supabase.storage
+            .from(FEED_MEDIA_BUCKET)
+            .createSignedUrls(mediaPaths, 3600)
+            .then(({ data: signedMedia }) => {
+              const nextUrls = {};
+              (signedMedia || []).forEach((item) => {
+                if (item?.path && item.signedUrl) nextUrls[item.path] = item.signedUrl;
+              });
+              setMediaUrls(nextUrls);
+            })
+        : Promise.resolve(setMediaUrls({}))
+    );
+
     if (storedAvatars.length) {
-      const { data: signedUrls, error: avatarError } = await supabase.storage
-        .from('profile-photos')
-        .createSignedUrls(storedAvatars.map((member) => member.avatar_url), 3600);
-      if (avatarError) {
-        setActionError(`Could not load member profile photos: ${avatarError.message}`);
-      } else {
-        storedAvatars.forEach((member, index) => {
-          map[member.id].avatar_display_url = signedUrls?.[index]?.signedUrl || '';
-        });
-      }
+      tasks.push(
+        supabase.storage
+          .from('profile-photos')
+          .createSignedUrls(storedAvatars.map((member) => member.avatar_url), 3600)
+          .then(({ data: signedUrls, error: avatarError }) => {
+            if (avatarError) {
+              setActionError(`Could not load member profile photos: ${avatarError.message}`);
+              return;
+            }
+            setProfilesMap((current) => {
+              const next = { ...current };
+              storedAvatars.forEach((member, index) => {
+                if (next[member.id]) {
+                  next[member.id] = { ...next[member.id], avatar_display_url: signedUrls?.[index]?.signedUrl || '' };
+                }
+              });
+              return next;
+            });
+          })
+      );
     }
-    setProfilesMap(map);
-    hasLoadedFeedRef.current = true;
-    setLoading(false);
+
+    if (postIds.length) {
+      tasks.push(
+        supabase
+          .from('post_reactions')
+          .select('*')
+          .in('post_id', postIds)
+          .then(({ data }) => setReactions(data || []))
+      );
+      tasks.push(
+        supabase
+          .from('post_comments')
+          .select('*')
+          .in('post_id', postIds)
+          .order('created_at', { ascending: true })
+          .then(({ data }) => setComments(data || []))
+      );
+      tasks.push(
+        supabase.rpc('get_post_engagement_counts', { p_post_ids: postIds }).then(({ data: engagementData, error: engagementLoadError }) => {
+          if (engagementLoadError) {
+            console.error('Unable to load post engagement:', engagementLoadError);
+            setPostEngagement({});
+            setEngagementError(getEngagementErrorMessage(engagementLoadError));
+            return;
+          }
+          const engagementMap = {};
+          (engagementData || []).forEach((item) => {
+            engagementMap[item.post_id] = {
+              repostCount: Number(item.repost_count || 0),
+              viewCount: Number(item.view_count || 0),
+              isRepostedByMe: Boolean(item.is_reposted_by_me),
+            };
+          });
+          setPostEngagement(engagementMap);
+          setEngagementError('');
+        })
+      );
+    } else {
+      setReactions([]);
+      setComments([]);
+      setPostEngagement({});
+      setEngagementError('');
+    }
+
+    await Promise.allSettled(tasks);
   }, [user]);
 
   useEffect(() => {
