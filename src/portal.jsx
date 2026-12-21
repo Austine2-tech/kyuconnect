@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { Fragment, useEffect, useState } from 'react';
 import {
   ShieldCheck,
   MapPin,
@@ -26,6 +26,7 @@ import SafetyReportModal from './components/SafetyReportModal';
 import CampusFeed from './components/CampusFeed';
 import UmalayaHub from './components/UmalayaHub';
 import { AdminDashboard } from './components/AdminDashboard';
+import PullToRefresh from './components/PullToRefresh';
 import LostAndFoundHub from './components/LostAndFoundHub';
 import ConfessionHub from './components/ConfessionHub';
 import HiringHub from './components/HiringHub';
@@ -116,6 +117,7 @@ export function AuthPortal() {
     return match?.[1]?.toUpperCase() || '';
   });
   const [selectedMessageDraft, setSelectedMessageDraft] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [selectedMessageTarget, setSelectedMessageTarget] = useState(() =>
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('to') || ''
@@ -727,6 +729,8 @@ export function AuthPortal() {
                 )}
               </div>
 
+              <PullToRefresh onRefresh={() => setRefreshKey((value) => value + 1)} />
+              <Fragment key={refreshKey}>
               {activeTab === 'feed' && (
                 <CampusFeed
                   onMessageMember={openMessage}
@@ -825,6 +829,7 @@ export function AuthPortal() {
                   onBackToFeed={() => navigateToTab('feed', '/feed')}
                 />
               )}
+              </Fragment>
               <div aria-hidden="true" className="h-20" />
               <nav
                 aria-label="Main navigation"
