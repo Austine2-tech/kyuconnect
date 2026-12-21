@@ -223,54 +223,68 @@ app.post('/api/payments/paylor-callback', async (req, res) => {
 });
 
 // Photos and videos are not allowed in Umalaya chats. Older photos can still be viewed below.
-app.post('/api/umalaya/upload-image', (_req, res) => {
-  res.status(403).json({ error: 'Photos and videos are not allowed in Umalaya chats.' });
+// Local development only. On Vercel, /api/umalaya/photo is its own function (api/umalaya-photo.js)
+// so the heavy photo-screening libraries do not slow down or bloat the rest of the API.
+app.post('/api/umalaya/photo', async (req, res) => {
+  const handlerPath = './umalayaPhotoHandler.js';
+  const { handleUmalayaPhoto } = await import(handlerPath);
+  return handleUmalayaPhoto(req, res);
 });
 
-app.get('/api/umalaya/images/:messageId', async (req, res) => {
+// View-once photos: only the recipient can open a photo, once. The file is deleted straight away.
+app.post('/api/umalaya/photos/:messageId/view', async (req, res) => {
   try {
-    if (!supabaseAdmin) {
-      return res.status(503).json({ error: 'Image sharing is unavailable.' });
-    }
-
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Photo viewing is unavailable.' });
     const user = await getAuthenticatedUser(req);
     if (!user) return res.status(401).json({ error: 'Sign in again to view this photo.' });
 
     const messageId = String(req.params.messageId || '');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(messageId)) {
-      return res.status(404).json({ error: 'Photo not found.' });
+      return res.status(404).json({ error: 'This photo is no longer available.' });
     }
 
     const { data: message, error: messageError } = await supabaseAdmin
       .from('direct_messages')
-      .select('sender_id, recipient_id, context, image_path')
+      .select('recipient_id, context, image_path')
       .eq('id', messageId)
       .maybeSingle();
     if (messageError) throw messageError;
-    if (
-      !message ||
-      message.context !== 'umalaya' ||
-      !message.image_path ||
-      (message.sender_id !== user.id && message.recipient_id !== user.id)
-    ) {
-      return res.status(404).json({ error: 'Photo not found.' });
+    if (!message || message.context !== 'umalaya' || !message.image_path || message.recipient_id !== user.id) {
+      return res.status(404).json({ error: 'This photo is no longer available.' });
     }
 
     const { data: photo, error: downloadError } = await supabaseAdmin.storage
       .from(UMALAYA_MEDIA_BUCKET)
       .download(message.image_path);
     if (downloadError || !photo) throw downloadError || new Error('Photo storage returned no image.');
+    const bytes = Buffer.from(await photo.arrayBuffer());
 
-    const contentType = message.image_path.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
-    res
+    // Claim the photo so it cannot be opened again (the first request wins).
+    const { data: claimed, error: claimError } = await supabaseAdmin
+      .from('direct_messages')
+      .update({ image_path: null, body: '[Photo opened]', read_at: new Date().toISOString() })
+      .eq('id', messageId)
+      .eq('image_path', message.image_path)
+      .select('id');
+    if (claimError) throw claimError;
+    if (!claimed || claimed.length === 0) {
+      return res.status(404).json({ error: 'This photo is no longer available.' });
+    }
+
+    const { error: removeError } = await supabaseAdmin.storage
+      .from(UMALAYA_MEDIA_BUCKET)
+      .remove([message.image_path]);
+    if (removeError) console.error('Could not delete a viewed Umalaya photo:', removeError.message || 'storage error');
+
+    return res
       .status(200)
-      .set('Content-Type', contentType)
+      .set('Content-Type', 'image/jpeg')
       .set('Cache-Control', 'private, no-store')
       .set('X-Content-Type-Options', 'nosniff')
-      .send(Buffer.from(await photo.arrayBuffer()));
+      .send(bytes);
   } catch (error) {
-    console.error('Umalaya photo could not be loaded:', error?.code || error?.message || 'Unknown error');
-    return res.status(503).json({ error: 'The photo could not be loaded. Please try again.' });
+    console.error('Umalaya photo could not be opened:', error?.code || error?.message || 'error');
+    return res.status(503).json({ error: 'The photo could not be opened. Please try again.' });
   }
 });
 
