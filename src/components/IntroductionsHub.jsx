@@ -5,46 +5,31 @@ import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
 
-export default function IntroductionsHub({ members = [], initialTargetId = '' }) {
+export default function IntroductionsHub({ initialTargetId = '' }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
   const [targetId, setTargetId] = useState(initialTargetId);
   const [introMessage, setIntroMessage] = useState('');
   const [paymentPhone, setPaymentPhone] = useState('');
   const [requests, setRequests] = useState([]);
-  const [profilesById, setProfilesById] = useState({});
   const [contactDetailsByRequest, setContactDetailsByRequest] = useState({});
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [watchingReference, setWatchingReference] = useState('');
 
+  // Requests come from a function that only returns anonymous Umalaya IDs (admins see member codes).
   const fetchRequests = useCallback(async () => {
     if (!supabase || !user) return null;
-    const [requestResult, memberResult] = await Promise.all([
-      supabase
-        .from('introduction_requests')
-        .select('id, requester_id, target_id, intro_message, amount_kes, status, created_at')
-        .order('created_at', { ascending: false }),
-      supabase.from('profiles').select('id, user_code'),
-    ]);
-
-    return { requestResult, memberResult };
+    return supabase.rpc('get_my_introduction_requests');
   }, [user]);
 
-  const applyRequestResults = useCallback(({ requestResult, memberResult }) => {
-    const loadError = requestResult.error || memberResult.error;
-    if (loadError) {
-      setFeedback({ type: 'error', text: loadError.message || 'Could not load introduction requests.' });
+  const applyRequestResults = useCallback((result) => {
+    if (result.error) {
+      setFeedback({ type: 'error', text: result.error.message || 'Could not load introduction requests.' });
       setRequests([]);
-      setProfilesById({});
     } else {
-      const byId = {};
-      (memberResult.data || []).forEach((member) => {
-        byId[member.id] = member;
-      });
-      setProfilesById(byId);
-      setRequests(requestResult.data || []);
+      setRequests(result.data || []);
     }
   }, []);
 
@@ -158,7 +143,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
   async function handleCreateIntro(event) {
     event.preventDefault();
     if (!supabase || !user || !targetId) {
-      setFeedback({ type: 'error', text: 'Choose a member ID for this request.' });
+      setFeedback({ type: 'error', text: 'Enter the Umalaya ID of the member (it starts with UML-).' });
       return;
     }
     setSubmitting(true);
@@ -170,8 +155,8 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
         return;
       }
 
-      const { data: requestId, error } = await supabase.rpc('request_member_introduction', {
-        p_target_id: targetId,
+      const { data: requestId, error } = await supabase.rpc('request_umalaya_introduction', {
+        p_umalaya_id: targetId.trim(),
         p_intro_message: introMessage.trim(),
       });
       if (error) throw error;
@@ -212,9 +197,7 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
     await loadRequests();
   }
 
-  const visibleRequests = requests.filter(
-    (request) => isAdmin || request.requester_id === user?.id || request.target_id === user?.id
-  );
+  const visibleRequests = requests;
 
   return (
     <section className="mx-auto max-w-3xl space-y-4 text-sm">
@@ -248,20 +231,14 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
 
       <form onSubmit={handleCreateIntro} className="space-y-3 rounded-xl border border-slate-800 bg-[#070a18] p-4">
         <label className="block text-xs text-slate-300">
-          Member
-          <select
+          Umalaya ID of the member
+          <input
             required
             value={targetId}
-            onChange={(event) => setTargetId(event.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-800 bg-[#0d1126] px-3 py-2 text-xs text-white"
-          >
-            <option value="">Choose anonymous ID</option>
-            {members.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.user_code || 'KyU member'}
-              </option>
-            ))}
-          </select>
+            onChange={(event) => setTargetId(event.target.value.toUpperCase())}
+            placeholder="UML-XXXXXXXX"
+            className="mt-1 w-full rounded-lg border border-slate-800 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500"
+          />
         </label>
 
         <label className="block text-xs text-slate-300">
@@ -313,9 +290,9 @@ export default function IntroductionsHub({ members = [], initialTargetId = '' })
           </p>
         ) : (
           visibleRequests.map((request) => {
-            const isRequester = request.requester_id === user?.id;
-            const requesterCode = profilesById[request.requester_id]?.user_code || 'KyU member';
-            const targetCode = profilesById[request.target_id]?.user_code || 'KyU member';
+            const isRequester = Boolean(request.is_requester);
+            const requesterCode = request.requester_label || 'Anonymous member';
+            const targetCode = request.target_label || 'Anonymous member';
             return (
               <article key={request.id} className="space-y-2 rounded-xl border border-slate-800 bg-[#070a18] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

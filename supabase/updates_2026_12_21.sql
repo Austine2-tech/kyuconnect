@@ -1,0 +1,18 @@
+-- Applied to project rlwdzsbzqapapifgloib on 2026-12-20/21 (recorded so the repo matches the database).
+-- Full definitions live in the migrations of the same names.
+
+-- show_member_names_in_feed_directory_messages
+grant select (full_name) on public.profiles to authenticated;
+
+-- umalaya_anonymous_ids_blocks_read_receipts
+--  * profiles.umalaya_id (random "UML-XXXXXXXX", not readable by members)
+--  * umalaya_listings.anon_id; members can no longer read user_id; listings via get_umalaya_listings(),
+--    saves via save_umalaya_listing()
+--  * introduction_requests only readable through get_my_introduction_requests() (anonymous labels);
+--    new requests via request_umalaya_introduction(umalaya_id, note)
+--  * Umalaya chats use the Umalaya ID (send_direct_message / get_my_direct_messages)
+--  * user_blocks + block_member / unblock_member / get_my_blocks
+--  * direct_messages.read_at + mark_messages_read / get_unread_message_counts
+
+-- post_reports_umalaya_reports_realtime_announcements
+--  * safety_reports.post_id, report_umalaya_member(), campus_announcements added to realtime

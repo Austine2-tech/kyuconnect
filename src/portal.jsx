@@ -29,7 +29,6 @@ import { AdminDashboard } from './components/AdminDashboard';
 import LostAndFoundHub from './components/LostAndFoundHub';
 import ConfessionHub from './components/ConfessionHub';
 import HiringHub from './components/HiringHub';
-import TrendingMoviesHub from './components/TrendingMoviesHub';
 import PublicProfileView from './components/PublicProfileView';
 import DirectMessagesHub from './components/DirectMessagesHub';
 import NotificationCenter from './components/NotificationCenter';
@@ -47,7 +46,6 @@ const TAB_THEMES = {
   'lost-found': { a: '20 184 166', b: '234 179 8', bg: '#07403d' },   // teal + gold: found treasure
   confessions: { a: '124 58 237', b: '67 56 202', bg: '#2d1480' },    // deep violet + midnight indigo: secrets
   hiring: { a: '59 130 246', b: '14 165 233', bg: '#0c2f72' },        // professional blues
-  'trending-movies': { a: '220 38 38', b: '245 158 11', bg: '#520f16' }, // cinema red + gold
   support: { a: '45 212 191', b: '56 189 248', bg: '#083d40' },       // calm teal: help
   notifications: { a: '250 204 21', b: '249 115 22', bg: '#443405' }, // alert gold
   profile: { a: '168 85 247', b: '56 189 248', bg: '#2e1670' },       // purple + sky: you
@@ -71,13 +69,12 @@ const PATH_TO_TAB = {
   '/lost-and-found': 'lost-found',
   '/confessions': 'confessions',
   '/hiring': 'hiring',
-  '/trending-movies': 'trending-movies',
   '/notifications': 'notifications',
 };
 
 function getTabFromPath(pathname = '/') {
   const clean = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
-  if (/^\/members\/KYU-[A-Z0-9]{12}$/i.test(clean)) return 'member-profile';
+  if (/^\/members\/KYU-[A-Z0-9]{6,12}$/i.test(clean)) return 'member-profile';
   return PATH_TO_TAB[clean] || 'feed';
 }
 
@@ -101,6 +98,8 @@ export function AuthPortal() {
   );
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [latestUpdateAt, setLatestUpdateAt] = useState('');
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  const [liveUpdate, setLiveUpdate] = useState(null);
   const [seenUpdateAt, setSeenUpdateAt] = useState(() => {
     try {
       return window.localStorage.getItem('kyu_updates_seen') || '';
@@ -112,7 +111,7 @@ export function AuthPortal() {
   const [directoryError, setDirectoryError] = useState('');
   const [selectedProfileCode, setSelectedProfileCode] = useState(() => {
     const match = typeof window !== 'undefined'
-      ? window.location.pathname.match(/^\/members\/(KYU-[A-Z0-9]{12})$/i)
+      ? window.location.pathname.match(/^\/members\/(KYU-[A-Z0-9]{6,12})$/i)
       : null;
     return match?.[1]?.toUpperCase() || '';
   });
@@ -145,7 +144,7 @@ export function AuthPortal() {
     const handlePopState = () => {
       setActiveTab(getTabFromPath(window.location.pathname));
       setDashboardOpen(false);
-      const profileMatch = window.location.pathname.match(/^\/members\/(KYU-[A-Z0-9]{12})$/i);
+      const profileMatch = window.location.pathname.match(/^\/members\/(KYU-[A-Z0-9]{6,12})$/i);
       setSelectedProfileCode(profileMatch?.[1]?.toUpperCase() || '');
       setSelectedMessageTarget(new URLSearchParams(window.location.search).get('to') || '');
     };
@@ -176,6 +175,54 @@ export function AuthPortal() {
       .then(({ data }) => setLatestUpdateAt(data?.[0]?.created_at || ''));
   }, [user, activeTab]);
 
+  // Unread private-message count (direct chats), refreshed every 30 seconds.
+  useEffect(() => {
+    if (!supabase || !user) return undefined;
+    let active = true;
+    function refresh() {
+      supabase.rpc('get_unread_message_counts').then(({ data }) => {
+        if (!active) return;
+        const direct = (data || []).find((row) => row.context === 'direct');
+        setUnreadMessages(Number(direct?.unread || 0));
+      });
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [user, activeTab]);
+
+  // Live alert the moment an admin publishes an update (in-app banner, plus a device
+  // notification if the member allowed them in Notifications).
+  useEffect(() => {
+    if (!supabase || !user) return undefined;
+    const channel = supabase
+      .channel('campus-announcements-live')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'campus_announcements' },
+        (payload) => {
+          const row = payload.new || {};
+          setLatestUpdateAt(row.created_at || new Date().toISOString());
+          if (row.author_id === user.id) return;
+          setLiveUpdate({ title: row.title || 'New campus update', message: row.message || '' });
+          try {
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              new Notification(row.title || 'KYU CONNECT update', { body: String(row.message || '').slice(0, 140) });
+            }
+          } catch {
+            // Device notifications are optional.
+          }
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user]);
+
   function markUpdatesSeen() {
     if (!latestUpdateAt) return;
     setSeenUpdateAt(latestUpdateAt);
@@ -191,7 +238,7 @@ export function AuthPortal() {
     if (!supabase || !user) return;
     supabase
       .from('profiles')
-      .select('id, user_code, course, year_of_study, school_faculty, is_kyu_verified')
+      .select('id, user_code, full_name, course, year_of_study, school_faculty, is_kyu_verified')
       .neq('id', user.id)
       .order('user_code')
       .then(({ data, error }) => {
@@ -207,7 +254,7 @@ export function AuthPortal() {
 
   function navigateToMember(userCode) {
     const normalizedCode = String(userCode || '').trim().toUpperCase();
-    if (!/^KYU-[A-Z0-9]{12}$/.test(normalizedCode)) return;
+    if (!/^KYU-[A-Z0-9]{6,12}$/.test(normalizedCode)) return;
     setSelectedProfileCode(normalizedCode);
     navigateToTab('member-profile', `/members/${normalizedCode}`);
   }
@@ -416,7 +463,6 @@ export function AuthPortal() {
     { id: 'lost-found', label: 'Lost & Found', path: '/lost-and-found' },
     { id: 'confessions', label: 'Confessions', path: '/confessions' },
     { id: 'hiring', label: 'Hiring', path: '/hiring' },
-    { id: 'trending-movies', label: 'Trending Movies', path: '/trending-movies' },
     { id: 'notifications', label: 'Notifications', path: '/notifications' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin', path: '/admin' }] : []),
   ];
@@ -430,6 +476,38 @@ export function AuthPortal() {
           : 'flex items-center justify-center py-8 px-4 sm:px-6'
       }`}
     >
+      {liveUpdate && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-3 top-3 z-[60] mx-auto max-w-md rounded-2xl border border-amber-400/60 bg-[#1b1530] p-3 shadow-2xl"
+        >
+          <p className="pr-6 text-sm font-bold text-white">{liveUpdate.title}</p>
+          {liveUpdate.message && (
+            <p className="mt-0.5 line-clamp-2 text-xs text-slate-300">{liveUpdate.message}</p>
+          )}
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                markUpdatesSeen();
+                setLiveUpdate(null);
+                navigateToTab('notifications', '/notifications');
+              }}
+              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black cursor-pointer"
+            >
+              Read update
+            </button>
+            <button
+              type="button"
+              onClick={() => setLiveUpdate(null)}
+              className="rounded-lg px-3 py-1.5 text-xs text-slate-300 hover:text-white cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
       {!heroImgError && (
         <img
           src="/kyu-connect.jpeg"
@@ -571,6 +649,14 @@ export function AuthPortal() {
                 >
                   <LayoutDashboard className="h-4 w-4 text-purple-300" />
                   Dashboard
+                  {unreadMessages > 0 && (
+                    <span
+                      aria-label={`${unreadMessages} unread messages`}
+                      className="rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                    >
+                      {unreadMessages}
+                    </span>
+                  )}
                   <ChevronDown
                     className={`h-3.5 w-3.5 transition-transform ${
                       dashboardOpen ? 'rotate-180' : ''
@@ -620,7 +706,14 @@ export function AuthPortal() {
                                 className="h-5 w-5 rounded-lg border"
                                 style={{ background: `rgb(${tint} / 0.22)`, borderColor: `rgb(${tint} / 0.5)` }}
                               />
-                              {item.label}
+                              <span className="flex items-center gap-1.5">
+                                {item.label}
+                                {item.id === 'messages' && unreadMessages > 0 && (
+                                  <span className="rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                    {unreadMessages}
+                                  </span>
+                                )}
+                              </span>
                             </a>
                           );
                         })}
@@ -655,9 +748,9 @@ export function AuthPortal() {
                         <button
                           type="button"
                           onClick={() => navigateToMember(member.user_code)}
-                          className="font-mono font-semibold text-purple-200 hover:text-white"
+                          className="font-semibold text-purple-200 hover:text-white"
                         >
-                          {member.user_code}
+                          {member.full_name || member.user_code}
                         </button>
                         <p className="mt-1 text-[11px] text-slate-400">
                           {member.course || 'KyU member'}
@@ -703,14 +796,12 @@ export function AuthPortal() {
               {activeTab === 'events' && <CampusEventsHub />}
               {activeTab === 'intros' && (
                 <IntroductionsHub
-                  members={directoryMembers}
                   initialTargetId={introTargetId}
                 />
               )}
               {activeTab === 'lost-found' && <LostAndFoundHub />}
               {activeTab === 'confessions' && <ConfessionHub />}
               {activeTab === 'hiring' && <HiringHub />}
-              {activeTab === 'trending-movies' && <TrendingMoviesHub />}
               {activeTab === 'notifications' && <NotificationCenter />}
               {activeTab === 'profile' && (
                 <ProfileSetup
