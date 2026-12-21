@@ -115,7 +115,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
         .from('profiles')
-        .select('id, user_code, course, is_kyu_verified, avatar_url, role'),
+        .select('id, user_code, full_name, course, is_kyu_verified, avatar_url, role'),
       supabase.from('post_reactions').select('*'),
       supabase.from('post_comments').select('*').order('created_at', { ascending: true }),
     ]);
@@ -482,7 +482,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({
           title: 'KYU CONNECT Post',
-          text: `KYU CONNECT - ${author?.user_code || 'KyU member'}: "${preview}"`,
+          text: `KYU CONNECT - ${author?.full_name || author?.user_code || 'KyU member'}: "${preview}"`,
           url: postUrl,
         });
       } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -528,6 +528,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       return [
         post.content,
         post.category,
+        author?.full_name,
         author?.user_code,
         author?.course,
       ].some((value) => String(value || '').toLocaleLowerCase().includes(query));
@@ -813,7 +814,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                       {author?.avatar_display_url ? (
                         <img
                           src={author.avatar_display_url}
-                          alt={`${author.user_code} profile`}
+                          alt={`${author.full_name || author.user_code} profile`}
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -828,7 +829,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                           disabled={!author?.user_code}
                           className="text-xs font-semibold text-white hover:text-purple-200 disabled:cursor-default"
                         >
-                          {author?.user_code || 'KyU member'}
+                          {author?.full_name || author?.user_code || 'KyU member'}
                         </button>
                         {author?.is_kyu_verified && (
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
@@ -971,10 +972,16 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                   {post.author_id !== user?.id && author && (
                     <button
                       type="button"
-                      onClick={() => onReportUser?.(author)}
+                      onClick={() =>
+                        onReportUser?.({
+                          ...author,
+                          post_id: post.id,
+                          display_name: `Post by ${author.full_name || author.user_code || 'a member'}`,
+                        })
+                      }
                       className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400 transition cursor-pointer"
                     >
-                      <Flag className="h-3 w-3" /> Report
+                      <Flag className="h-3 w-3" /> Report post
                     </button>
                   )}
                 </div>
@@ -996,7 +1003,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                   disabled={!cmtAuthor?.user_code}
                                   className="font-semibold text-white hover:text-purple-200 disabled:cursor-default"
                                 >
-                                  {cmtAuthor?.user_code || 'KyU member'}
+                                  {cmtAuthor?.full_name || cmtAuthor?.user_code || 'KyU member'}
                                 </button>
                               </span>
                               <button
@@ -1006,7 +1013,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                     ...prev,
                                     [post.id]: {
                                       id: cmt.id,
-                                      userCode: cmtAuthor?.user_code || '',
+                                      userCode: cmtAuthor?.full_name || cmtAuthor?.user_code || '',
                                     },
                                   }))
                                 }
@@ -1034,7 +1041,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                       disabled={!repAuthor?.user_code}
                                       className="font-semibold text-purple-200 hover:text-white disabled:cursor-default"
                                     >
-                                      {repAuthor?.user_code || 'KyU member'}:
+                                      {repAuthor?.full_name || repAuthor?.user_code || 'KyU member'}:
                                     </button>{' '}
                                   </span>
                                   <span className="text-slate-300">{rep.body}</span>
