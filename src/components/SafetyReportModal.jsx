@@ -35,12 +35,23 @@ export default function SafetyReportModal({ targetMember, onClose }) {
         return;
       }
 
-      const { error } = await supabase.from('safety_reports').insert({
-        reporter_id: user.id,
-        reported_user_id: targetMember.id,
-        reason,
-        details: details.trim() || null,
-      });
+      let error;
+      if (targetMember.umalaya_id) {
+        // Umalaya members are anonymous: report by their Umalaya ID, never by real identity.
+        ({ error } = await supabase.rpc('report_umalaya_member', {
+          p_umalaya_id: targetMember.umalaya_id,
+          p_reason: reason,
+          p_details: details.trim() || null,
+        }));
+      } else {
+        ({ error } = await supabase.from('safety_reports').insert({
+          reporter_id: user.id,
+          reported_user_id: targetMember.id,
+          reason,
+          details: details.trim() || null,
+          ...(targetMember.post_id ? { post_id: targetMember.post_id } : {}),
+        }));
+      }
       if (error) throw error;
 
       setFeedback({
@@ -63,8 +74,8 @@ export default function SafetyReportModal({ targetMember, onClose }) {
               <ShieldAlert className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">Report Campus Member</h3>
-              <p className="text-xs font-mono text-slate-400">{targetMember.user_code || 'KyU member'}</p>
+              <h3 className="text-sm font-bold text-white">{targetMember.post_id ? 'Report this post' : 'Report Campus Member'}</h3>
+              <p className="text-xs font-mono text-slate-400">{targetMember.umalaya_id || targetMember.display_name || targetMember.user_code || 'KyU member'}</p>
             </div>
           </div>
           <button

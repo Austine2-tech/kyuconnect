@@ -31,7 +31,7 @@ const FEED_CATEGORIES = [
 ];
 const FEED_MEDIA_BUCKET = 'feed-media';
 const MAX_FEED_IMAGE_BYTES = 10 * 1024 * 1024;
-const MAX_FEED_VIDEO_BYTES = 50 * 1024 * 1024; // Supabase free plan caps every file at 50 MB
+const MAX_FEED_VIDEO_BYTES = 100 * 1024 * 1024; // The project Storage limit must also allow 100 MB (Supabase Pro)
 const FEED_MEDIA_TYPES = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -97,10 +97,13 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
   const hasScrolledToPostRef = useRef('');
   const viewedPostIdsRef = useRef(new Set());
   const pendingViewIdsRef = useRef(new Set());
+  const hasLoadedFeedRef = useRef(false);
 
   const loadFeed = useCallback(async () => {
     if (!supabase || !user) return;
-    setLoading(true);
+    // Only show the full-page spinner on the very first load. Later refreshes (after a comment,
+    // reaction or delete) update the list in place so the page does not jump back to the top.
+    if (!hasLoadedFeedRef.current) setLoading(true);
     setActionError('');
 
     const [
@@ -112,7 +115,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
         .from('profiles')
-        .select('id, user_code, course, is_kyu_verified, avatar_url, role'),
+        .select('id, user_code, full_name, course, is_kyu_verified, avatar_url, role'),
       supabase.from('post_reactions').select('*'),
       supabase.from('post_comments').select('*').order('created_at', { ascending: true }),
     ]);
@@ -209,6 +212,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       }
     }
     setProfilesMap(map);
+    hasLoadedFeedRef.current = true;
     setLoading(false);
   }, [user]);
 
@@ -267,7 +271,13 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
         const { error: uploadError } = await supabase.storage
           .from(FEED_MEDIA_BUCKET)
           .upload(mediaPath, mediaFile, { contentType: mediaFile.type, upsert: false });
-        if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`);
+        if (uploadError) {
+          throw new Error(
+            /exceeded|too large|413/i.test(uploadError.message || '')
+              ? 'This file is larger than the storage limit currently allows. Try a smaller or shorter video.'
+              : `Upload failed: ${uploadError.message}`
+          );
+        }
       }
 
       const { error } = await supabase.from('posts').insert({
@@ -472,7 +482,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({
           title: 'KYU CONNECT Post',
-          text: `KYU CONNECT - ${author?.user_code || 'KyU member'}: "${preview}"`,
+          text: `KYU CONNECT - ${author?.full_name || author?.user_code || 'KyU member'}: "${preview}"`,
           url: postUrl,
         });
       } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -518,6 +528,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       return [
         post.content,
         post.category,
+        author?.full_name,
         author?.user_code,
         author?.course,
       ].some((value) => String(value || '').toLocaleLowerCase().includes(query));
@@ -705,7 +716,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
               onClick={() => mediaInputRef.current?.click()}
               disabled={posting}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-purple-200 hover:border-purple-500 disabled:opacity-50 cursor-pointer"
-              title="Photos up to 10 MB, videos up to 50 MB"
+              title="Photos up to 10 MB, videos up to 100 MB"
             >
               <ImagePlus className="h-3.5 w-3.5" />
               Photo / Video
@@ -803,7 +814,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                       {author?.avatar_display_url ? (
                         <img
                           src={author.avatar_display_url}
-                          alt={`${author.user_code} profile`}
+                          alt={`${author.full_name || author.user_code} profile`}
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -818,7 +829,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                           disabled={!author?.user_code}
                           className="text-xs font-semibold text-white hover:text-purple-200 disabled:cursor-default"
                         >
-                          {author?.user_code || 'KyU member'}
+                          {author?.full_name || author?.user_code || 'KyU member'}
                         </button>
                         {author?.is_kyu_verified && (
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
@@ -961,10 +972,16 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                   {post.author_id !== user?.id && author && (
                     <button
                       type="button"
-                      onClick={() => onReportUser?.(author)}
+                      onClick={() =>
+                        onReportUser?.({
+                          ...author,
+                          post_id: post.id,
+                          display_name: `Post by ${author.full_name || author.user_code || 'a member'}`,
+                        })
+                      }
                       className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400 transition cursor-pointer"
                     >
-                      <Flag className="h-3 w-3" /> Report
+                      <Flag className="h-3 w-3" /> Report post
                     </button>
                   )}
                 </div>
@@ -986,7 +1003,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                   disabled={!cmtAuthor?.user_code}
                                   className="font-semibold text-white hover:text-purple-200 disabled:cursor-default"
                                 >
-                                  {cmtAuthor?.user_code || 'KyU member'}
+                                  {cmtAuthor?.full_name || cmtAuthor?.user_code || 'KyU member'}
                                 </button>
                               </span>
                               <button
@@ -996,7 +1013,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                     ...prev,
                                     [post.id]: {
                                       id: cmt.id,
-                                      userCode: cmtAuthor?.user_code || '',
+                                      userCode: cmtAuthor?.full_name || cmtAuthor?.user_code || '',
                                     },
                                   }))
                                 }
@@ -1024,7 +1041,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                       disabled={!repAuthor?.user_code}
                                       className="font-semibold text-purple-200 hover:text-white disabled:cursor-default"
                                     >
-                                      {repAuthor?.user_code || 'KyU member'}:
+                                      {repAuthor?.full_name || repAuthor?.user_code || 'KyU member'}:
                                     </button>{' '}
                                   </span>
                                   <span className="text-slate-300">{rep.body}</span>
