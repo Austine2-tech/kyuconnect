@@ -1,6 +1,7 @@
 ﻿import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
@@ -128,6 +129,31 @@ function isLocalDiagnosticRequest(req) {
   );
 }
 
+// ImageKit: the browser uploads images straight to ImageKit using a short-lived signature from here.
+// The private key never leaves the server.
+const imagekitPrivateKey = cleanEnv(process.env.IMAGEKIT_PRIVATE_KEY);
+const imagekitPublicKey = cleanEnv(process.env.IMAGEKIT_PUBLIC_KEY);
+const imagekitUrlEndpoint = cleanEnv(process.env.IMAGEKIT_URL_ENDPOINT || 'https://ik.imagekit.io/gaza1').replace(/\/+$/, '');
+
+app.get('/api/imagekit/auth', async (req, res) => {
+  if (!imagekitPrivateKey || !imagekitPublicKey) {
+    return res.status(503).json({ error: 'ImageKit is not configured.' });
+  }
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: 'Authentication is not configured.' });
+  }
+  const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const { data, error } = bearer ? await supabaseAdmin.auth.getUser(bearer) : { data: null, error: true };
+  if (error || !data?.user) {
+    return res.status(401).json({ error: 'Sign in to upload images.' });
+  }
+  const token = crypto.randomUUID();
+  const expire = Math.floor(Date.now() / 1000) + 600;
+  const signature = crypto.createHmac('sha1', imagekitPrivateKey).update(token + expire).digest('hex');
+  res.set('Cache-Control', 'no-store');
+  return res.json({ token, expire, signature, publicKey: imagekitPublicKey, urlEndpoint: imagekitUrlEndpoint, userId: data.user.id });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
@@ -140,6 +166,7 @@ app.get('/api/health', (_req, res) => {
       process.env.PAYLOR_WEBHOOK_SECRET &&
       process.env.PAYLOR_CALLBACK_URL
     ),
+    imagekitConfigured: Boolean(imagekitPrivateKey && imagekitPublicKey),
     imageOcrReady: isImageOcrReady(),
     smtpConfigured: Boolean(
       process.env.SMTP_USER &&
