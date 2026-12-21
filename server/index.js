@@ -131,9 +131,9 @@ function isLocalDiagnosticRequest(req) {
 
 // ImageKit: the browser uploads images straight to ImageKit using a short-lived signature from here.
 // The private key never leaves the server.
-const imagekitPrivateKey = cleanEnv(process.env.IMAGEKIT_PRIVATE_KEY);
-const imagekitPublicKey = cleanEnv(process.env.IMAGEKIT_PUBLIC_KEY);
-const imagekitUrlEndpoint = cleanEnv(process.env.IMAGEKIT_URL_ENDPOINT || 'https://ik.imagekit.io/gaza1').replace(/\/+$/, '');
+const imagekitPrivateKey = cleanEnv(process.env.IMAGEKIT_PRIVATE_KEY || process.env.IMAGE_PRIVATE_KEY);
+const imagekitPublicKey = cleanEnv(process.env.IMAGEKIT_PUBLIC_KEY || process.env.VITE_IMAGEKIT_PUBLIC_KEY);
+const imagekitUrlEndpoint = cleanEnv(process.env.IMAGEKIT_URL_ENDPOINT || process.env.VITE_IMAGEKIT_URL_ENDPOINT || 'https://ik.imagekit.io/gaza1').replace(/\/+$/, '');
 
 app.get('/api/imagekit/auth', async (req, res) => {
   if (!imagekitPrivateKey || !imagekitPublicKey) {
