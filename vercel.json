@@ -1,6 +1,22 @@
 {
+  "functions": {
+    "api/umalaya-photo.js": {
+      "maxDuration": 60,
+      "includeFiles": "node_modules/{@vladmandic/human/dist/human.node-wasm.js,@vladmandic/human/package.json,@vladmandic/human/models/{blazeface,movenet-lightning,facemesh}.*,@tensorflow/tfjs-core/{package.json,dist/tf-core.node.js},@tensorflow/tfjs-converter/{package.json,dist/tf-converter.node.js},@tensorflow/tfjs-backend-cpu/{package.json,dist/tf-backend-cpu.node.js},@tensorflow/tfjs-backend-wasm/{package.json,dist/tf-backend-wasm.node.js,dist/*.wasm},@tesseract.js-data/eng/**,tesseract.js-core/**,long/**,seedrandom/**,node-fetch/**,whatwg-url/**,tr46/**,webidl-conversions/**,@tensorflow/tfjs-core/node_modules/**,tesseract.js/src/**,tesseract.js/package.json}"
+    }
+  },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/umalaya/photo",
+      "destination": "/api/umalaya-photo"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }

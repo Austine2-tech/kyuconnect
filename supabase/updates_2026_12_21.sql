@@ -25,3 +25,5 @@ grant select (full_name) on public.profiles to authenticated;
 
 -- Applied (live): manual_payment_proofs
 -- table payment_proofs; rpc submit_payment_proof, admin_list_payment_proofs, admin_review_payment_proof
+
+-- Applied (live): umalaya_view_once_photos -> send_umalaya_photo_from_server (service role only)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Ban, Check, CheckCheck, MessageCircle, Paperclip, Plus, Send, ShieldAlert, UserRound } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Ban, Camera, Check, CheckCheck, Eye, Loader2, MessageCircle, Paperclip, Plus, Send, ShieldAlert, UserRound, X } from 'lucide-react';
 import { ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { CONTACT_SHARING_NOTICE } from '../lib/contactSafety';
@@ -87,58 +87,74 @@ function DirectMessageMedia({ path }) {
   );
 }
 
-function PrivateChatImage({ messageId }) {
+// Shrinks a photo to a JPEG of at most 1280 px so it uploads fast and stays small.
+async function compressToJpegBase64(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('This photo could not be prepared.');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+// Full-screen viewer for a view-once Umalaya photo. The server deletes the photo as soon as it is opened.
+function ViewOncePhoto({ messageId, onClose }) {
   const [source, setSource] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
     let objectUrl = '';
-
-    async function loadImage() {
-      if (!supabase) throw new Error('Photo access is unavailable because Supabase is not configured.');
-      const { data, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
+    (async () => {
+      const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
       if (!token) throw new Error('Sign in again to view this photo.');
-
-      const response = await fetch(
-        `${OTP_API_URL}/api/umalaya/images/${encodeURIComponent(messageId)}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await fetch(`${OTP_API_URL}/api/umalaya/photos/${encodeURIComponent(messageId)}/view`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (!response.ok) {
-        const result = await response.json();
-        throw new Error(result.error || 'The photo could not be loaded.');
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || 'This photo is no longer available.');
       }
-
       objectUrl = URL.createObjectURL(await response.blob());
       if (active) setSource(objectUrl);
       else URL.revokeObjectURL(objectUrl);
-    }
-
-    loadImage().catch((loadError) => {
-      if (active) setError(loadError.message || 'The photo could not be loaded.');
-    });
-
+    })().catch((viewError) => active && setError(viewError.message));
     return () => {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [messageId]);
 
-  if (error) {
-    return <p role="alert" className="mt-2 text-xs text-rose-200">{error}</p>;
-  }
-  if (!source) {
-    return <p className="mt-2 text-xs text-slate-400">Loading private photo...</p>;
-  }
   return (
-    <img
-      src={source}
-      alt="Private Umalaya chat photo"
-      className="mt-2 max-h-72 max-w-full rounded-lg object-contain"
-      loading="lazy"
-    />
+    <div className="fixed inset-0 z-[110] flex flex-col bg-black/95" onContextMenu={(event) => event.preventDefault()}>
+      <div className="flex items-center justify-between px-4 py-3 text-xs text-slate-300">
+        <span>View once - it is deleted after you close this</span>
+        <button type="button" onClick={onClose} aria-label="Close photo" className="rounded-full p-2 hover:bg-white/10">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center p-3">
+        {error ? (
+          <p role="alert" className="text-sm text-rose-300">{error}</p>
+        ) : source ? (
+          <img src={source} alt="View-once photo" draggable="false" className="max-h-full max-w-full select-none rounded-lg object-contain" />
+        ) : (
+          <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -159,6 +175,8 @@ export default function DirectMessagesHub({
   const [blocks, setBlocks] = useState([]);
   const [openMenuId, setOpenMenuId] = useState('');
   const [showNewChat, setShowNewChat] = useState(false);
+  const [pendingPhotos, setPendingPhotos] = useState([]);
+  const [viewingPhotoId, setViewingPhotoId] = useState('');
   const threadEndRef = useRef(null);
 
   const fetchMessages = useCallback(async () => {
@@ -379,7 +397,42 @@ export default function DirectMessagesHub({
     }
   }
 
-  const threadLength = activeThread.length;
+  async function handleSendUmalayaPhoto(file) {
+    if (!supabase || context !== 'umalaya' || !partnerCode) return;
+    const localId = crypto.randomUUID();
+    const entry = { id: localId, partner: partnerCode, status: 'checking', preview: URL.createObjectURL(file), reason: '' };
+    setPendingPhotos((current) => [...current, entry]);
+    const finish = (patch) =>
+      setPendingPhotos((current) => current.map((item) => (item.id === localId ? { ...item, ...patch } : item)));
+    try {
+      const imageBase64 = await compressToJpegBase64(file);
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error('Sign in again before sending a photo.');
+      const response = await fetch(`${OTP_API_URL}/api/umalaya/photo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ recipientUmalayaId: entry.partner, imageBase64 }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'The photo could not be sent.');
+      URL.revokeObjectURL(entry.preview);
+      setPendingPhotos((current) => current.filter((item) => item.id !== localId));
+      await loadMessages();
+    } catch (photoError) {
+      finish({ status: 'failed', reason: photoError.message || 'The photo could not be sent.' });
+    }
+  }
+
+  function dismissPendingPhoto(localId) {
+    setPendingPhotos((current) => {
+      const item = current.find((entry) => entry.id === localId);
+      if (item) URL.revokeObjectURL(item.preview);
+      return current.filter((entry) => entry.id !== localId);
+    });
+  }
+
+  const threadLength = activeThread.length + pendingPhotos.length;
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ block: 'end' });
   }, [threadLength, partnerCode]);
@@ -602,7 +655,7 @@ export default function DirectMessagesHub({
                 <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
                 <p>
                   {context === 'umalaya'
-                    ? `${CONTACT_SHARING_NOTICE} Photos and videos are not allowed in Umalaya chats.`
+                    ? `${CONTACT_SHARING_NOTICE} You can send a photo of yourself (selfie or full body, no text). It is checked automatically and can be opened only once.`
                     : 'Phone numbers, social handles, photos and videos are allowed here. Only share with people you trust.'}
                 </p>
               </div>
@@ -641,8 +694,23 @@ export default function DirectMessagesHub({
                               <p className="italic text-slate-400">This message was deleted</p>
                             ) : message.media_path ? (
                               <DirectMessageMedia path={message.media_path} />
-                            ) : message.has_image ? (
-                              <PrivateChatImage messageId={message.message_id} />
+                            ) : context === 'umalaya' && message.has_image ? (
+                              mine ? (
+                                <p className="flex items-center gap-1.5 text-slate-200"><Camera className="h-4 w-4" /> Photo sent (view once, not opened yet)</p>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setViewingPhotoId(message.message_id);
+                                  }}
+                                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"
+                                >
+                                  <Eye className="h-4 w-4" /> View photo (once)
+                                </button>
+                              )
+                            ) : context === 'umalaya' && message.body === '[Photo opened]' ? (
+                              <p className="flex items-center gap-1.5 italic text-slate-300"><Camera className="h-4 w-4" /> Photo opened</p>
                             ) : (
                               <p className="whitespace-pre-wrap break-words">{message.body}</p>
                             )}
@@ -668,7 +736,7 @@ export default function DirectMessagesHub({
                                 >
                                   Delete for me
                                 </button>
-                                {mine && !message.deleted_for_everyone && (
+                                {mine && !message.deleted_for_everyone && !(context === 'umalaya' && message.has_image) && (
                                   <button
                                     type="button"
                                     onClick={(event) => {
@@ -689,10 +757,51 @@ export default function DirectMessagesHub({
                     );
                   })
                 )}
+                {pendingPhotos
+                  .filter((photo) => photo.partner === partnerCode)
+                  .map((photo) => (
+                    <div key={photo.id} className="flex justify-end">
+                      <div className="flex max-w-[82%] items-center gap-2 rounded-lg rounded-tr-none bg-[#005c4b] px-2.5 py-2 text-[12px] text-white shadow">
+                        {photo.status === 'checking' ? (
+                          <>
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                            <span>Checking your photo...</span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertCircle className="h-5 w-5 shrink-0 text-rose-300" aria-label="Not sent" />
+                            <span className="min-w-0 break-words">
+                              <strong className="text-rose-200">Not sent.</strong> {photo.reason}
+                            </span>
+                            <button type="button" onClick={() => dismissPendingPhoto(photo.id)} aria-label="Remove" className="shrink-0 rounded-full p-1 hover:bg-white/10">
+                              <X className="h-4 w-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 <div ref={threadEndRef} />
               </div>
 
               <form onSubmit={handleSendMessage} className="flex items-end gap-2 bg-[#202c33] px-2 py-2">
+                {context === 'umalaya' && (
+                  <label className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-300 hover:bg-white/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+                    <Camera className="h-5 w-5" />
+                    <span className="sr-only">Send a view-once photo</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      disabled={composerDisabled}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (file) handleSendUmalayaPhoto(file);
+                      }}
+                    />
+                  </label>
+                )}
                 {context === 'direct' && (
                   <label className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-300 hover:bg-white/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                     <Paperclip className="h-5 w-5" />
@@ -746,6 +855,15 @@ export default function DirectMessagesHub({
           )}
         </div>
       </div>
+      {viewingPhotoId && (
+        <ViewOncePhoto
+          messageId={viewingPhotoId}
+          onClose={() => {
+            setViewingPhotoId('');
+            loadMessages();
+          }}
+        />
+      )}
     </section>
   );
 }
