@@ -19,7 +19,7 @@ import {
   ImagePlus,
   X,
 } from 'lucide-react';
-import { uploadToImageKit, ikImage } from '../lib/imagekit';
+import { uploadToImageKit, ikImage, getImageKitError } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
@@ -404,6 +404,10 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       const ikFeedUrl = mediaFile && mediaFile.type.startsWith('image/')
         ? await uploadToImageKit(mediaFile, 'feed')
         : null;
+      if (mediaFile && mediaFile.type.startsWith('image/') && !ikFeedUrl && isAdmin) {
+        // Only admins see this: it explains why a photo went to the backup storage instead of ImageKit.
+        setActionError(`ImageKit upload skipped: ${getImageKitError() || 'unknown reason'}. The photo was saved to backup storage.`);
+      }
       if (ikFeedUrl) {
         mediaPath = ikFeedUrl;
       } else if (mediaFile) {
