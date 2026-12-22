@@ -2,6 +2,7 @@
 // libraries never bloat the main API function.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { detectContactSharing } from '../src/lib/contactSafety.js';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -127,16 +128,23 @@ function collectWords(blocks = []) {
   return words;
 }
 
-export async function findReadableText(jpegBuffer) {
+export async function findContactDetails(jpegBuffer) {
+  const sharp = await loadSharp();
   const worker = await getOcrWorker();
-  const result = await worker.recognize(jpegBuffer, {}, { blocks: true });
-  const words = collectWords(result.data.blocks);
-  const readable = words.filter((word) => {
-    const letters = String(word.text || '').replace(/[^A-Za-z0-9]/g, '');
-    return letters.length >= 3 && (word.confidence ?? 0) >= 60;
-  });
-  const digits = String(result.data.text || '').replace(/\D/g, '');
-  return { readableWords: readable.length, longDigitRun: digits.length >= 7 };
+  // Two passes: the photo as it is, and a high-contrast version that makes small or faint writing easier to read.
+  const enhanced = await sharp(jpegBuffer).greyscale().normalise().sharpen().resize({ width: 1600, withoutEnlargement: false }).jpeg({ quality: 90 }).toBuffer();
+  const texts = [];
+  for (const image of [jpegBuffer, enhanced]) {
+    const result = await worker.recognize(image, {}, { blocks: true });
+    // Low-confidence words are kept on purpose: a partly readable email or handle must still be caught.
+    texts.push(collectWords(result.data.blocks).filter((word) => (word.confidence ?? 0) >= 10).map((word) => String(word.text || '')).join(' '));
+  }
+  // Writing on clothes, signs or posters is fine. Only contact details are rejected.
+  for (const text of texts) {
+    const reason = detectContactSharing(text);
+    if (reason) return reason;
+  }
+  return null;
 }
 
 export async function screenPhoto(inputBuffer) {
@@ -167,10 +175,10 @@ export async function screenPhoto(inputBuffer) {
   });
   if (qr) throw new PhotoRejectedError('Photos with codes or QR images are not allowed.', 'coded');
 
-  // Text.
-  const text = await findReadableText(normalized);
-  if (text.readableWords > 0 || text.longDigitRun) {
-    throw new PhotoRejectedError('Photos must not contain any visible text or numbers.', 'text');
+  // Phone numbers, emails, links and social handles written anywhere in the photo.
+  const contactReason = await findContactDetails(normalized);
+  if (contactReason) {
+    throw new PhotoRejectedError('The photo shows a phone number, email, link or social media handle, so it was not sent.', 'contact');
   }
 
   // Person.
