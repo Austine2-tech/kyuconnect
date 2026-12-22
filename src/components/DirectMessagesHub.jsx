@@ -655,7 +655,7 @@ export default function DirectMessagesHub({
                 <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
                 <p>
                   {context === 'umalaya'
-                    ? `${CONTACT_SHARING_NOTICE} You can send a photo of yourself (selfie or full body, no text). It is checked automatically and can be opened only once.`
+                    ? `${CONTACT_SHARING_NOTICE} You can send a photo of yourself (selfie or full body). It is checked automatically for phone numbers, emails and social handles, and can be opened only once.`
                     : 'Phone numbers, social handles, photos and videos are allowed here. Only share with people you trust.'}
                 </p>
               </div>
