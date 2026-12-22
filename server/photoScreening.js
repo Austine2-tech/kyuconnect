@@ -2,7 +2,6 @@
 // libraries never bloat the main API function.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { detectContactSharing } from '../src/lib/contactSafety.js';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -128,20 +127,42 @@ function collectWords(blocks = []) {
   return words;
 }
 
+// Photo rule (deliberately simple, so ordinary selfies are not rejected by OCR noise):
+// only clearly READABLE contact details are rejected: phone numbers, emails, links, @handles
+// and social media app names. Everything else, including slogans on clothes, is allowed.
+const SOCIAL_NAMES = /(whatsapp|telegram|instagram|snapchat|tiktok|facebook|twitter|wechat|discord)/i;
+
+export function photoTextIsContact(lines) {
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text) continue;
+    const digitsInLine = text.replace(/[\sO]/g, (c) => (c === 'O' ? '0' : '')).replace(/\D/g, '');
+    if (digitsInLine.length >= 9) return 'phone';
+    if (/[a-z0-9._%+-]{2,}\s?@\s?[a-z0-9-]{2,}\s?\.\s?[a-z]{2,}/i.test(text)) return 'email';
+    if (/(https?:\/\/|www\.)/i.test(text)) return 'link';
+    if (/(^|\s)@[a-z0-9_.]{3,}/i.test(text)) return 'handle';
+    if (SOCIAL_NAMES.test(text)) return 'social';
+  }
+  return null;
+}
+
 export async function findContactDetails(jpegBuffer) {
   const sharp = await loadSharp();
   const worker = await getOcrWorker();
-  // Two passes: the photo as it is, and a high-contrast version that makes small or faint writing easier to read.
   const enhanced = await sharp(jpegBuffer).greyscale().normalise().sharpen().resize({ width: 1600, withoutEnlargement: false }).jpeg({ quality: 90 }).toBuffer();
-  const texts = [];
   for (const image of [jpegBuffer, enhanced]) {
     const result = await worker.recognize(image, {}, { blocks: true });
-    // Low-confidence words are kept on purpose: a partly readable email or handle must still be caught.
-    texts.push(collectWords(result.data.blocks).filter((word) => (word.confidence ?? 0) >= 10).map((word) => String(word.text || '')).join(' '));
-  }
-  // Writing on clothes, signs or posters is fine. Only contact details are rejected.
-  for (const text of texts) {
-    const reason = detectContactSharing(text);
+    const lines = [];
+    for (const block of result.data.blocks || []) {
+      for (const paragraph of block.paragraphs || []) {
+        for (const line of paragraph.lines || []) {
+          // Only confidently read words count; faint noise from faces, hair or fabric is ignored.
+          const words = (line.words || []).filter((w) => (w.confidence ?? 0) >= 60 && String(w.text || '').trim().length > 0);
+          if (words.length) lines.push(words.map((w) => w.text).join(' '));
+        }
+      }
+    }
+    const reason = photoTextIsContact(lines);
     if (reason) return reason;
   }
   return null;
