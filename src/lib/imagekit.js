@@ -4,6 +4,12 @@ const configuredApiUrl = String(import.meta.env.VITE_OTP_API_URL || '').trim();
 const API_BASE = import.meta.env.DEV ? (configuredApiUrl || 'http://localhost:4000').replace(/\/+$/, '') : '';
 const IK_HOST = 'https://ik.imagekit.io/';
 
+let lastError = '';
+// Why the last ImageKit upload was skipped (empty when it worked). Used to explain the Supabase fallback.
+export function getImageKitError() {
+  return lastError;
+}
+
 export function isImageKitUrl(value) {
   return typeof value === 'string' && value.startsWith(IK_HOST);
 }
@@ -21,15 +27,24 @@ export function ikImage(url, width = 800) {
  * folder example: 'feed' -> stored under /feed/<userId>/
  */
 export async function uploadToImageKit(file, folder) {
+  lastError = '';
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData?.session?.access_token;
-    if (!accessToken) return null;
+    if (!accessToken) {
+      lastError = 'not signed in';
+      return null;
+    }
 
     const authResponse = await fetch(`${API_BASE}/api/imagekit/auth`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if (!authResponse.ok) return null;
+    if (!authResponse.ok) {
+      const body = await authResponse.json().catch(() => ({}));
+      lastError = `signing endpoint answered ${authResponse.status}${body.error ? ` (${body.error})` : ''}`;
+      console.warn('ImageKit:', lastError);
+      return null;
+    }
     const auth = await authResponse.json();
 
     const extension = (file.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
@@ -47,10 +62,21 @@ export async function uploadToImageKit(file, folder) {
       method: 'POST',
       body: form,
     });
-    if (!uploadResponse.ok) return null;
+    if (!uploadResponse.ok) {
+      const body = await uploadResponse.json().catch(() => ({}));
+      lastError = `ImageKit answered ${uploadResponse.status}${body.message ? ` (${body.message})` : ''}`;
+      console.warn('ImageKit:', lastError);
+      return null;
+    }
     const result = await uploadResponse.json();
-    return typeof result.url === 'string' ? result.url : null;
-  } catch {
+    if (typeof result.url !== 'string') {
+      lastError = 'ImageKit returned no image address';
+      return null;
+    }
+    return result.url;
+  } catch (error) {
+    lastError = error?.message || 'network error';
+    console.warn('ImageKit:', lastError);
     return null;
   }
 }
