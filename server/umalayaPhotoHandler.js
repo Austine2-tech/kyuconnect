@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { PhotoRejectedError, screenPhoto } from './photoScreening.js';
+import './traceHints.js';
 
 const BUCKET = 'umalaya-chat-media';
 const MAX_BASE64_LENGTH = 3_000_000; // ~2.2 MB image; the app sends a compressed ~300 KB JPEG
