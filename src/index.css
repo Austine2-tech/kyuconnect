@@ -140,116 +140,6 @@
   }
 }
 
-@layer components {
-  .kyu-shell-card {
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--section-bg) 88%, rgba(8, 13, 25, 0.92)) 0%,
-      rgba(8, 13, 25, 0.94) 100%
-    );
-    border-color: var(--section-border);
-    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
-  }
-
-  .kyu-section-stage {
-    position: relative;
-    border-radius: 1rem;
-    border: 1px solid var(--section-border);
-    background-color: color-mix(in srgb, var(--section-bg) 84%, transparent);
-    padding: 0.875rem;
-    transition: background-color 0.25s ease, border-color 0.25s ease;
-    overflow: hidden;
-  }
-
-  /* Subtle romantic couple backdrop scoped exclusively inside Umalaya */
-  .kyu-section-stage[data-section="umalaya"]::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image:
-      linear-gradient(
-        180deg,
-        rgba(19, 13, 36, 0.78) 0%,
-        rgba(33, 22, 56, 0.86) 55%,
-        rgba(19, 13, 36, 0.95) 100%
-      ),
-      url("https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?auto=format&fit=crop&w=1400&q=80");
-    background-size: cover;
-    background-position: center 30%;
-    opacity: 0.55;
-    pointer-events: none;
-    z-index: 0;
-  }
-
-  .kyu-section-stage > * {
-    position: relative;
-    z-index: 1;
-  }
-
-  /* Normalize nested surface cards inside active sections */
-  .kyu-section-stage .rounded-xl,
-  .kyu-section-stage .rounded-2xl {
-    border-color: var(--section-border);
-  }
-
-  .kyu-section-stage input,
-  .kyu-section-stage textarea,
-  .kyu-section-stage select {
-    background-color: color-mix(in srgb, var(--section-bg) 92%, #050811);
-    border-color: var(--section-border);
-    color: var(--app-text);
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  }
-
-  .kyu-section-stage input:focus,
-  .kyu-section-stage textarea:focus,
-  .kyu-section-stage select:focus {
-    outline: none;
-    border-color: var(--section-accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--section-accent) 28%, transparent);
-  }
-
-  .kyu-nav-pill {
-    border-radius: 0.65rem;
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    background-color: rgba(11, 18, 32, 0.85);
-    color: #cbd5e1;
-    transition: all 0.2s ease;
-  }
-
-  .kyu-nav-pill:hover {
-    border-color: var(--pill-accent);
-    color: #ffffff;
-    transform: translateY(-1px);
-  }
-
-  .kyu-nav-pill[aria-current="page"] {
-    background: linear-gradient(135deg, var(--pill-accent), var(--pill-secondary));
-    border-color: transparent;
-    color: #060813;
-    font-weight: 700;
-    box-shadow: 0 6px 18px -4px color-mix(in srgb, var(--pill-accent) 55%, transparent);
-  }
-
-  .kyu-nav-pill[data-dark-text="false"][aria-current="page"] {
-    color: #ffffff;
-  }
-
-  .kyu-section-fade {
-    animation: kyuSectionFade 0.22s ease-out;
-  }
-}
-
-@keyframes kyuSectionFade {
-  from {
-    opacity: 0.72;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 @keyframes kyuThemeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -259,4 +149,29 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .kyu-theme-glow { animation: none; }
+}
+
+/* Welcome celebration shown once after sign-up. */
+.kyu-confetti {
+  position: absolute;
+  top: -1rem;
+  width: 0.5rem;
+  height: 0.9rem;
+  border-radius: 2px;
+  animation-name: kyuFall;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+@keyframes kyuFall {
+  to { transform: translateY(110vh) rotate(720deg); }
+}
+.kyu-pop {
+  animation: kyuPop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes kyuPop {
+  from { transform: scale(0.8); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kyu-confetti { display: none; }
+  .kyu-pop { animation: none; }
 }

@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -6,11 +6,9 @@ import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { createPaylorPaymentsService, PaymentError } from './paylorPayments.js';
-import {
-  isImageOcrReady,
-  prepareImageOcr,
-} from './imageOcr.js';
 import { createOtpService } from './otpService.js';
+import { createEmailFlusher } from './mailer.js';
+import { parseReceipt, secretMatches } from './receipts.js';
 
 dotenv.config({ path: path.resolve(import.meta.dirname, '.env') });
 
@@ -28,7 +26,9 @@ if (typeof globalThis.WebSocket === 'undefined') {
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 const OTP_TTL_MINUTES = Number(process.env.OTP_TTL_MINUTES || 10);
-const OTP_SECRET = process.env.OTP_SECRET || 'change-me-in-env';
+// Never fall back to a known secret in production.
+const OTP_SECRET = process.env.OTP_SECRET
+  || (process.env.NODE_ENV === 'production' || process.env.VERCEL ? '' : 'local-development-only');
 const UMALAYA_MEDIA_BUCKET = 'umalaya-chat-media';
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
@@ -107,6 +107,12 @@ const otpService = createOtpService({
   smtpFrom: process.env.SMTP_FROM,
 });
 
+const flushEmails = createEmailFlusher({
+  supabaseAdmin,
+  transporter,
+  from: process.env.SMTP_FROM || (process.env.SMTP_USER ? `"KYU CONNECT" <${process.env.SMTP_USER}>` : ''),
+});
+
 function getBearerToken(req) {
   const authorization = req.get('authorization') || '';
   const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
@@ -167,7 +173,7 @@ app.get('/api/health', (_req, res) => {
       process.env.PAYLOR_CALLBACK_URL
     ),
     imagekitConfigured: Boolean(imagekitPrivateKey && imagekitPublicKey),
-    imageOcrReady: isImageOcrReady(),
+    otpSecretSet: Boolean(OTP_SECRET),
     smtpConfigured: Boolean(
       process.env.SMTP_USER &&
         !process.env.SMTP_USER.includes('your_sender_email') &&
@@ -196,6 +202,7 @@ app.get('/api/payments/status', async (req, res) => {
     const user = await getAuthenticatedUser(req);
     if (!user) return res.status(401).json({ error: 'Sign in again to check this payment.' });
     const payment = await paylorPayments.getStatus(user.id, req.query.reference);
+    if (payment.status === 'completed') await flushEmails();
     return res.json(payment);
   } catch (error) {
     if (error instanceof PaymentError) {
@@ -212,6 +219,7 @@ app.post('/api/payments/paylor-callback', async (req, res) => {
       req.rawBody,
       req.get('x-webhook-signature')
     );
+    await flushEmails();
     return res.json(result);
   } catch (error) {
     if (error instanceof PaymentError) {
@@ -220,6 +228,35 @@ app.post('/api/payments/paylor-callback', async (req, res) => {
     console.error('Paylor callback could not be processed:', error?.code || error?.message || 'Unknown error');
     return res.status(503).json({ error: 'The payment notification could not be processed.' });
   }
+});
+
+// Money received on our own till, reported by Safaricom or by the phone that gets the SMS.
+// The secret in the address is the only thing that lets a caller record money.
+app.post('/api/receipts/:secret', async (req, res) => {
+  if (!secretMatches(req.params.secret, cleanEnv(process.env.MPESA_RECEIPT_SECRET))) {
+    return res.status(404).json({ error: 'Not found.' });
+  }
+  const accepted = { ResultCode: 0, ResultDesc: 'Accepted' };
+  const receipt = parseReceipt(req.body, { shortcode: cleanEnv(process.env.MPESA_SHORTCODE) });
+  if (!receipt) return res.json(accepted);
+  const { error } = await supabaseAdmin.rpc('service_record_receipt', {
+    p_code: receipt.code,
+    p_amount_kes: receipt.amount,
+  });
+  if (error) {
+    console.error('Could not record a received payment:', error.code || error.message);
+    return res.status(503).json({ error: 'Try again.' });
+  }
+  await flushEmails();
+  return res.json(accepted);
+});
+
+// Sends queued notification emails after an action done directly against the database
+// (pasted payment code, admin decision, order update). Sends only what is already queued.
+app.post('/api/emails/flush', async (req, res) => {
+  const user = await getAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Sign in first.' });
+  return res.json({ sent: await flushEmails() });
 });
 
 // Photos and videos are not allowed in Umalaya chats. Older photos can still be viewed below.
@@ -304,11 +341,6 @@ app.post('/api/verify-otp', async (req, res) => {
 if (!process.env.VERCEL) {
   app.listen(PORT, () => {
     console.log(`KYU CONNECT Nodemailer OTP server running on http://localhost:${PORT}`);
-    prepareImageOcr()
-      .then(() => console.log('Umalaya image OCR ready (English model)'))
-      .catch((error) =>
-        console.error('Umalaya image OCR is unavailable; photo uploads will be denied:', error?.message || 'Unknown error')
-      );
     transporter
       .verify()
       .then(() => console.log('SMTP authentication succeeded'))

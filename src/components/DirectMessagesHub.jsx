@@ -1,3 +1,4 @@
+import Linkify from './Linkify';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, Ban, Camera, Check, CheckCheck, Eye, Loader2, MessageCircle, Paperclip, Plus, Send, ShieldAlert, UserRound, X } from 'lucide-react';
 import { ikImage } from '../lib/imagekit';
@@ -170,6 +171,7 @@ export default function DirectMessagesHub({
   const [draft, setDraft] = useState(initialDraft);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [outgoing, setOutgoing] = useState(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
   const [blocks, setBlocks] = useState([]);
@@ -330,6 +332,10 @@ export default function DirectMessagesHub({
 
     setSending(true);
     setError('');
+    // Show the message and empty the box at once; put the text back if it is not sent.
+    setOutgoing({ partner: recipientCode, body });
+    setDraft('');
+    let sent = false;
     try {
       const { data, error: sendError } = await supabase.rpc('send_direct_message', {
         p_recipient_user_code: recipientCode,
@@ -342,11 +348,13 @@ export default function DirectMessagesHub({
         setError(context === 'umalaya' ? CONTACT_SHARING_NOTICE : 'This message could not be sent. You may have been blocked.');
         return;
       }
-      setDraft('');
+      sent = true;
       await loadMessages();
     } catch (sendError) {
       setError(sendError.message || 'Could not send this message.');
     } finally {
+      setOutgoing(null);
+      if (!sent) setDraft((current) => current || body);
       setSending(false);
     }
   }
@@ -619,7 +627,7 @@ export default function DirectMessagesHub({
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-2 bg-[#202c33] px-2 py-2.5 text-white">
+              <div className="flex shrink-0 items-center gap-2 bg-[#202c33] px-2 py-2.5 text-white">
                 <button
                   type="button"
                   onClick={() => setPartnerCode('')}
@@ -651,7 +659,7 @@ export default function DirectMessagesHub({
                 </button>
               </div>
 
-              <div className="flex items-start gap-2 bg-[#182229] px-3 py-1.5 text-[10px] text-amber-200/90">
+              <div className="flex shrink-0 items-start gap-2 bg-[#182229] px-3 py-1.5 text-[10px] leading-tight text-amber-200/90">
                 <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
                 <p>
                   {context === 'umalaya'
@@ -661,7 +669,7 @@ export default function DirectMessagesHub({
               </div>
 
               <div
-                className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3"
+                className="min-h-0 min-w-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto px-3 py-3"
                 style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.025) 1px, transparent 1px)', backgroundSize: '18px 18px' }}
               >
                 {activeThread.length === 0 ? (
@@ -712,7 +720,7 @@ export default function DirectMessagesHub({
                             ) : context === 'umalaya' && message.body === '[Photo opened]' ? (
                               <p className="flex items-center gap-1.5 italic text-slate-300"><Camera className="h-4 w-4" /> Photo opened</p>
                             ) : (
-                              <p className="whitespace-pre-wrap break-words">{message.body}</p>
+                              <p className="whitespace-pre-wrap break-words"><Linkify text={message.body} /></p>
                             )}
                             <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-white/50">
                               {formatClock(message.created_at)}
@@ -757,6 +765,14 @@ export default function DirectMessagesHub({
                     );
                   })
                 )}
+                {outgoing && outgoing.partner === partnerCode.trim().toUpperCase() && (
+                  <div className="flex justify-end">
+                    <div className="max-w-[82%] rounded-lg rounded-tr-none bg-[#005c4b] px-2.5 py-1.5 text-[13px] text-white opacity-70 shadow">
+                      <p className="whitespace-pre-wrap break-words"><Linkify text={outgoing.body} /></p>
+                      <p className="mt-0.5 text-right text-[10px] text-white/60">Sending...</p>
+                    </div>
+                  </div>
+                )}
                 {pendingPhotos
                   .filter((photo) => photo.partner === partnerCode)
                   .map((photo) => (
@@ -784,7 +800,7 @@ export default function DirectMessagesHub({
                 <div ref={threadEndRef} />
               </div>
 
-              <form onSubmit={handleSendMessage} className="flex items-end gap-2 bg-[#202c33] px-2 py-2">
+              <form onSubmit={handleSendMessage} className="flex shrink-0 items-end gap-2 bg-[#202c33] px-2 py-2">
                 {context === 'umalaya' && (
                   <label className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-300 hover:bg-white/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
                     <Camera className="h-5 w-5" />

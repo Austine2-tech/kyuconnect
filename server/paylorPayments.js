@@ -20,14 +20,6 @@ export function normalizeKenyanPhone(value) {
   throw new PaymentError(400, 'Enter a valid Kenyan mobile number, such as 0712345678.');
 }
 
-export function calculateMarketplaceEscrowFee(sellingPrice) {
-  const price = Number(sellingPrice);
-  if (!Number.isFinite(price) || price <= 0) {
-    throw new PaymentError(400, 'This item does not have a valid selling price.');
-  }
-  return Math.max(1, Math.round(price * 0.1));
-}
-
 function verifySignature(rawBody, signature, secret) {
   if (!Buffer.isBuffer(rawBody) || typeof signature !== 'string' || !/^[a-f0-9]{64}$/i.test(signature)) {
     return false;
@@ -46,12 +38,16 @@ export function extractFailureReason(transaction) {
   return '';
 }
 
-function paymentDescription(purpose) {
-  if (purpose === 'contact_exchange') return 'KYU CONNECT Umalaya contact exchange';
-  if (purpose === 'event_entry') return 'KYU CONNECT campus event entry';
-  if (purpose === 'marketplace_sale') return 'KYU CONNECT Marketplace item price';
-  return 'KYU CONNECT Marketplace escrow fee';
-}
+const PURPOSE_DESCRIPTIONS = {
+  contact_exchange: 'KYU CONNECT Umalaya contact exchange',
+  marketplace_escrow: 'KYU CONNECT Marketplace listing fee',
+  ticket_listing: 'KYU CONNECT ticket listing fee',
+  job_posting: 'KYU CONNECT job posting fee',
+  order: 'KYU CONNECT escrow order',
+};
+// A prompt that has had no result for this long no longer blocks a new attempt.
+// If money for it still arrives later, the database records it and flags it if needed.
+const STALE_PAYMENT_MS = 10 * 60_000;
 
 export function createPaylorPaymentsService({
   supabaseAdmin,
@@ -63,14 +59,41 @@ export function createPaylorPaymentsService({
   async function getExistingPayment(purpose, entityId, userId) {
     const { data, error } = await supabaseAdmin
       .from('payment_transactions')
-      .select('reference, amount_kes, status, gateway_transaction_id')
+      .select('reference, amount_kes, status, gateway_transaction_id, created_at')
       .eq('purpose', purpose)
       .eq('entity_id', entityId)
       .eq('user_id', userId)
-      .in('status', ['initiating', 'pending', 'completed'])
+      .in('status', ['initiating', 'pending'])
       .maybeSingle();
     if (error) throw error;
     return data;
+  }
+
+  // Returns the payment still in flight, or null once an old one has been settled or expired.
+  async function resolveExisting(purpose, entityId, userId) {
+    const existing = await getExistingPayment(purpose, entityId, userId);
+    if (!existing) return null;
+    const age = Date.now() - new Date(existing.created_at).getTime();
+    if (!(age > STALE_PAYMENT_MS)) return existing;
+
+    if (existing.gateway_transaction_id) {
+      let latest;
+      try {
+        latest = await getStatus(userId, existing.reference);
+      } catch (error) {
+        console.error('Could not check a stale payment:', error?.message || 'error');
+        return existing;
+      }
+      if (latest.status === 'completed') return { ...existing, status: 'completed' };
+      if (latest.status === 'failed') return null;
+    }
+    const { error } = await supabaseAdmin
+      .from('payment_transactions')
+      .update({ status: 'failed' })
+      .eq('reference', existing.reference)
+      .in('status', ['initiating', 'pending']);
+    if (error) throw error;
+    return null;
   }
 
   async function startPayment(userId, body) {
@@ -89,94 +112,33 @@ export function createPaylorPaymentsService({
     }
 
     const { purpose, entityId } = body || {};
-    if (!['contact_exchange', 'marketplace_escrow', 'marketplace_sale', 'event_entry'].includes(purpose)) {
+    if (!Object.hasOwn(PURPOSE_DESCRIPTIONS, purpose)) {
       throw new PaymentError(400, 'Choose a supported payment.');
     }
     if (!UUID_PATTERN.test(String(entityId || ''))) {
       throw new PaymentError(400, 'The payment request is invalid.');
     }
     const phone = normalizeKenyanPhone(body.phone);
-    let amount;
-    let contactRequestStatus = null;
 
-    if (purpose === 'contact_exchange') {
-      const { data: request, error } = await supabaseAdmin
-        .from('introduction_requests')
-        .select('id, requester_id, amount_kes, status')
-        .eq('id', entityId)
-        .maybeSingle();
-      if (error) throw error;
-      if (!request || request.requester_id !== userId) {
-        throw new PaymentError(404, 'The contact-exchange request could not be found.');
-      }
-      amount = Number(request.amount_kes);
-      if (amount !== 100) throw new PaymentError(409, 'The contact-exchange fee is not configured correctly.');
-      if (!['pending_payment', 'under_review', 'approved'].includes(request.status)) {
-        throw new PaymentError(409, 'This contact-exchange request is no longer payable.');
-      }
-      contactRequestStatus = request.status;
-    } else if (purpose === 'marketplace_escrow' || purpose === 'marketplace_sale') {
-      const { data: item, error } = await supabaseAdmin
-        .from('marketplace_items')
-        .select('id, seller_id, selling_price, seller_payment_received, seller_escrow_fee_paid, status')
-        .eq('id', entityId)
-        .maybeSingle();
-      if (error) throw error;
-      if (!item || item.seller_id !== userId) {
-        throw new PaymentError(404, 'This Marketplace listing could not be found.');
-      }
-      if (purpose === 'marketplace_sale' && item.seller_payment_received) {
-        throw new PaymentError(409, 'The Marketplace item price has already been paid.');
-      }
-      if (purpose === 'marketplace_escrow' && item.seller_escrow_fee_paid) {
-        throw new PaymentError(409, 'The escrow fee has already been paid.');
-      }
-      if (['sold', 'cancelled'].includes(item.status)) {
-        throw new PaymentError(409, 'This Marketplace listing is no longer payable.');
-      }
-      amount = purpose === 'marketplace_sale'
-        ? Math.max(1, Math.round(Number(item.selling_price)))
-        : calculateMarketplaceEscrowFee(item.selling_price);
-    } else {
-      const { data: event, error } = await supabaseAdmin
-        .from('campus_events')
-        .select('id, entry_fee_kes, event_date')
-        .eq('id', entityId)
-        .maybeSingle();
-      if (error) throw error;
-      if (!event) throw new PaymentError(404, 'This event could not be found.');
-      amount = Number(event.entry_fee_kes);
-      if (!Number.isSafeInteger(amount) || amount <= 0) {
-        throw new PaymentError(409, 'This event does not require an entry payment.');
-      }
-      if (new Date(event.event_date).getTime() <= Date.now()) {
-        throw new PaymentError(409, 'This event has already started or ended.');
-      }
-      const { data: existingRsvp, error: rsvpError } = await supabaseAdmin
-        .from('campus_event_rsvps')
-        .select('id')
-        .eq('event_id', entityId)
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (rsvpError) throw rsvpError;
-      if (existingRsvp) throw new PaymentError(409, "You are already RSVP'd for this event.");
-    }
-
-    const existing = await getExistingPayment(purpose, entityId, userId);
+    const existing = await resolveExisting(purpose, entityId, userId);
     if (existing) {
-      if (purpose === 'event_entry' && existing.status === 'completed') {
-        const { error } = await supabaseAdmin
-          .from('campus_event_rsvps')
-          .upsert(
-            { event_id: entityId, user_id: userId },
-            { onConflict: 'event_id,user_id', ignoreDuplicates: true }
-          );
-        if (error) throw error;
-      }
-      return existing;
+      const payment = { ...existing };
+      delete payment.created_at;
+      return payment;
     }
-    if (purpose === 'contact_exchange' && contactRequestStatus !== 'pending_payment') {
-      throw new PaymentError(409, 'This request already has a payment decision.');
+
+    // The database is the only place that decides who owes what.
+    const { data: amount, error: quoteError } = await supabaseAdmin.rpc('payment_quote', {
+      p_user: userId,
+      p_purpose: purpose,
+      p_entity: entityId,
+    });
+    if (quoteError) {
+      if (quoteError.code === '22023') throw new PaymentError(409, quoteError.message);
+      throw quoteError;
+    }
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      throw new PaymentError(409, 'This payment is no longer due.');
     }
 
     const reference = `KYU-${crypto.randomUUID().replace(/-/g, '').toUpperCase()}`;
@@ -208,7 +170,7 @@ export function createPaylorPaymentsService({
       phone,
       amount,
       reference,
-      description: paymentDescription(purpose),
+      description: PURPOSE_DESCRIPTIONS[purpose],
       callbackUrl,
       ...(channelId ? { channelId } : {}),
     });

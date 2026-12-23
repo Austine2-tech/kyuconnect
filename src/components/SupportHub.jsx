@@ -1,4 +1,5 @@
-﻿import React, { useCallback, useEffect, useState } from 'react';
+﻿import Linkify from './Linkify';
+import { useCallback, useEffect, useState } from 'react';
 import {
   LifeBuoy,
   MessageCircle,
@@ -88,8 +89,8 @@ export default function SupportHub({ isAdmin: isAdminProp = false }) {
   }, []);
 
   useEffect(() => {
-    loadTickets();
-    loadWaContacts();
+    Promise.resolve().then(loadTickets);
+    Promise.resolve().then(loadWaContacts);
   }, [loadTickets, loadWaContacts]);
 
   async function handleCreateTicket(e) {
@@ -401,7 +402,7 @@ export default function SupportHub({ isAdmin: isAdminProp = false }) {
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-300 whitespace-pre-line">{t.message}</p>
+                  <p className="text-xs text-slate-300 whitespace-pre-line"><Linkify text={t.message} /></p>
 
                   {t.admin_reply && (
                     <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-xs text-emerald-200">
