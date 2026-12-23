@@ -44,12 +44,6 @@ Finally, run these in order: `supabase/updates_2026_12_22_contact_rules.sql`, `s
 
 The root `vercel.json` configures two services: the Vite app (`app`) and the Express API (`server`). Requests under `/api/` go to the server; all other paths go to the app. The frontend calls the API on the same origin, so leave `VITE_OTP_API_URL` unset in production.
 
-Set these variables in the Vercel project environment settings:
-
-- Frontend: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
-- Server: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_USER`, `SMTP_PASS`, `OTP_SECRET`, `PAYLOR_API_KEY`, `PAYLOR_WEBHOOK_SECRET`, `PAYLOR_CALLBACK_URL`, `CLIENT_ORIGIN`.
-- Optional server settings: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, `OTP_TTL_MINUTES`.
-
 Set `PAYLOR_CALLBACK_URL` to `https://<your-domain>/api/payments/paylor-callback` and `CLIENT_ORIGIN` to the exact website origin (multiple origins can be comma-separated). Set the Paylor merchant settlement destination in the Paylor merchant account; the app's phone field is the payer's number used for STK Push. Use a long, random `OTP_SECRET`, keep server secrets out of source control, and redeploy after changing environment variables.
 
 ## Android APK
