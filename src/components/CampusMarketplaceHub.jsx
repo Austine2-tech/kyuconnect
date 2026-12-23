@@ -27,6 +27,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+    const [successMsg, setSuccessMsg] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [soldPromptId, setSoldPromptId] = useState('');
   const [busyId, setBusyId] = useState('');
@@ -234,7 +235,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
 
   async function handleBuyThroughAdmin(item) {
     setBusyId(item.id);
-    const { error } = await supabase.rpc('create_order', { p_kind: 'item', p_target: item.id });
+    setErrorMsg(''); setSuccessMsg(''); let error; try { ({ error } = await supabase.rpc('create_order', { p_kind: 'item', p_target: item.id })); } catch (e) { error = e; } if (!error) setSuccessMsg('Reserved through admin. Check your orders below for next steps.');
     setBusyId('');
     if (error) setErrorMsg(error.message);
     await loadMarketplace();
@@ -279,7 +280,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
         </button>
       </div>
 
-      <Toast message={errorMsg} type="error" onClose={() => setErrorMsg('')} />
+      <Toast message={errorMsg} type="error" onClose={() => setErrorMsg('')} /><Toast message={successMsg} type="success" onClose={() => setSuccessMsg('')} />
       <LoadError message={loadError} onRetry={loadMarketplace} />
       <OrderList orders={orders} userId={user?.id} onChange={loadMarketplace} onError={setErrorMsg} />
 
@@ -420,7 +421,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
                           <MessageCircle className="h-4 w-4" /> Message seller
                         </button>
                         <button type="button" disabled={isReserved || busyId === item.id} onClick={() => handleBuyThroughAdmin(item)} className={SUCCESS}>
-                          <ShieldCheck className="h-4 w-4" /> Buy safely · {money(fee(item.selling_price, 1) + fee(fee(item.selling_price, 1), 0.1))}
+                          <ShieldCheck className="h-4 w-4" /> {busyId === item.id ? 'Reserving...' : 'Buy safely'} · {money(fee(item.selling_price, 1) + fee(fee(item.selling_price, 1), 0.1))}
                         </button>
                       </div>
                     )}
