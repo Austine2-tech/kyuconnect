@@ -115,18 +115,6 @@ async function getOcrWorker() {
   return ocrPromise;
 }
 
-function collectWords(blocks = []) {
-  const words = [];
-  for (const block of blocks) {
-    for (const paragraph of block.paragraphs || []) {
-      for (const line of paragraph.lines || []) {
-        for (const word of line.words || []) words.push(word);
-      }
-    }
-  }
-  return words;
-}
-
 // Photo rule (deliberately simple, so ordinary selfies are not rejected by OCR noise):
 // only clearly READABLE contact details are rejected: phone numbers, emails, links, @handles
 // and social media app names. Everything else, including slogans on clothes, is allowed.

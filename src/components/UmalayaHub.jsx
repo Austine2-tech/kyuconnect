@@ -13,9 +13,10 @@ import {
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import DirectMessagesHub from './DirectMessagesHub';
+import ContactExchange from './ContactExchange';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
-export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
+export default function UmalayaHub({ onReportUser }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
@@ -58,7 +59,7 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
   }, [user]);
 
   useEffect(() => {
-    loadUmalaya();
+    Promise.resolve().then(loadUmalaya);
   }, [loadUmalaya]);
 
   async function handleSaveListing(e) {
@@ -304,24 +305,15 @@ export default function UmalayaHub({ onReportUser, onRequestContactExchange }) {
               context="umalaya"
               hideIdentity
             />
-            <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
-              <p className="text-xs text-amber-100">
-                Have both agreed to meet? Request an admin-assisted contact exchange for KES 100.
-                Admins verify payment and agreement; contact details are not shared in chat.
-              </p>
-              <button
-                type="button"
-                onClick={() => onRequestContactExchange?.(chatPartnerCode)}
-                className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
-              >
-                Request Contact Exchange
-              </button>
-            </div>
+            <ContactExchange partnerCode={chatPartnerCode} />
           </>
         ) : (
-          <p className="rounded-xl border border-slate-800 bg-[#070a18] p-5 text-center text-xs text-slate-400">
-            Choose Message on an anonymous listing to start a private chat.
-          </p>
+          <>
+            <p className="rounded-xl border border-slate-800 bg-[#070a18] p-5 text-center text-xs text-slate-400">
+              Choose Message on an anonymous listing to start a private chat.
+            </p>
+            <ContactExchange />
+          </>
         )
       )}
 

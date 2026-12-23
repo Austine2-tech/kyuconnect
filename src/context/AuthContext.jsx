@@ -8,6 +8,7 @@ const OTP_API_BASE = import.meta.env.DEV
   ? (configuredOtpApiUrl || 'http://localhost:4000').replace(/\/+$/, '')
   : '';
 
+// eslint-disable-next-line react-refresh/only-export-components -- small helper used beside sign-in
 export function isValidEmail(emailStr = '') {
   const cleaned = String(emailStr || '').trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned);
@@ -83,7 +84,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isSupabaseConfigured && Boolean(supabase));
 
   const fetchProfile = useCallback(async (userId) => {
     if (!supabase || !userId) {
@@ -103,7 +104,6 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
-      setLoading(false);
       return;
     }
 
@@ -160,6 +160,7 @@ export function AuthProvider({ children }) {
     password,
     code,
     otpRequestId,
+    termsVersion,
   }) {
     const normalizedEmail = String(email || '').trim().toLowerCase();
     const verifyRes = await postOtpApi('/api/verify-otp', {
@@ -168,6 +169,7 @@ export function AuthProvider({ children }) {
       password,
       fullName: String(fullName || '').trim(),
       otpRequestId,
+      termsVersion,
       purpose: 'signup',
     });
     if (verifyRes.error) return verifyRes;
@@ -280,6 +282,7 @@ export function AuthProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- the hook belongs with its provider
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ImagePlus, MapPin, PackageCheck, Plus, Search, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ImagePlus, MapPin, Plus, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { uploadToImageKit } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
@@ -357,105 +357,6 @@ export default function LostAndFoundHub() {
               <p className="text-[10px] text-slate-500">
                 Posted {new Date(item.created_at).toLocaleString()}
               </p>
-            </article>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-export function LostAndFoundAdminQueue() {
-  const { profile } = useAuth();
-  const isAdmin = profile?.role === 'admin';
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [busyItem, setBusyItem] = useState('');
-  const [feedback, setFeedback] = useState(null);
-
-  const loadQueue = useCallback(async () => {
-    if (!supabase || !isAdmin) {
-      setLoading(false);
-      return;
-    }
-    const { data, error } = await supabase.rpc('admin_list_lost_found_collection_requests');
-    if (error) {
-      setFeedback({ type: 'error', text: error.message || 'Could not load collection requests.' });
-      setItems([]);
-    } else {
-      setItems(data || []);
-    }
-    setLoading(false);
-  }, [isAdmin]);
-
-  useEffect(() => {
-    Promise.resolve().then(loadQueue);
-  }, [loadQueue]);
-
-  async function updateCollection(item, nextStatus) {
-    if (!supabase || !isAdmin || busyItem) return;
-    setBusyItem(item.item_id);
-    setFeedback(null);
-    try {
-      const { error } = await supabase.rpc('admin_update_lost_found_collection', {
-        p_item_id: item.item_id,
-        p_status: nextStatus,
-      });
-      if (error) throw error;
-      setFeedback({ type: 'success', text: 'Collection status updated.' });
-      await loadQueue();
-    } catch (error) {
-      setFeedback({ type: 'error', text: error.message || 'Could not update collection status.' });
-    } finally {
-      setBusyItem('');
-    }
-  }
-
-  if (!isAdmin) return null;
-  return (
-    <section className="space-y-3 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
-      <div className="flex items-center gap-2">
-        <PackageCheck className="h-4 w-4 text-amber-300" />
-        <h2 className="text-sm font-semibold text-white">Lost &amp; Found Collection Queue</h2>
-      </div>
-      <Feedback feedback={feedback} />
-      {loading ? (
-        <p className="text-xs text-slate-400">Loading collection requests...</p>
-      ) : items.length === 0 ? (
-        <p className="text-xs text-slate-400">No Admin collection requests are waiting.</p>
-      ) : (
-        <div className="space-y-2">
-          {items.map((item) => (
-            <article key={item.item_id} className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-white">{item.title} · {item.sector}</p>
-                <span className="text-[10px] text-amber-200">
-                  {COLLECTION_LABELS[item.collection_status]}
-                </span>
-              </div>
-              <p className="text-xs text-slate-300"><MapPin className="mr-1 inline h-3.5 w-3.5" />{item.location}</p>
-              <p className="text-[11px] text-slate-400">
-                Collection requested by {item.requester_user_code || 'KYU member'}
-              </p>
-              {item.details && <p className="whitespace-pre-wrap text-xs text-slate-400">{item.details}</p>}
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={Boolean(busyItem)}
-                  onClick={() => updateCollection(
-                    item,
-                    item.collection_status === 'requested' ? 'admin_confirmed' : 'collected'
-                  )}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {busyItem === item.item_id
-                    ? 'Updating...'
-                    : item.collection_status === 'requested'
-                      ? 'Confirm with member'
-                      : 'Mark collected'}
-                </button>
-              </div>
             </article>
           ))}
         </div>

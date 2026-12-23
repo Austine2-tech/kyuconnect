@@ -1,9 +1,7 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, RefreshCw, Save, ShieldCheck, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { HiringClearanceAdminQueue } from './HiringHub';
-import { PaymentProofsAdminQueue } from './PaymentProofBox';
-import { LostAndFoundAdminQueue } from './LostAndFoundHub';
+import AdminWorkQueue from './AdminWorkQueue';
 
 const STATUS_OPTIONS = ['completed', 'pending', 'reviewed', 'reverted'];
 
@@ -209,7 +207,7 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
           <div>
             <h1 className="text-lg font-bold text-white">KYU CONNECT Admin Dashboard</h1>
             <p className="text-xs text-slate-400">
-              Route: <span className="font-mono text-slate-300">/admin</span> · View and edit admin activity logs
+              Route: <span className="font-mono text-slate-300">/admin</span> · Pending work, members and activity logs
             </p>
           </div>
         </div>
@@ -243,11 +241,7 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <LostAndFoundAdminQueue />
-        <PaymentProofsAdminQueue />
-        <HiringClearanceAdminQueue />
-      </div>
+      <AdminWorkQueue />
 
       <section className="space-y-3 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
         <div>

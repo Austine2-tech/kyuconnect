@@ -1,3 +1,4 @@
+import Linkify from './Linkify';
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   CalendarDays,
@@ -6,15 +7,21 @@ import {
   Users,
   Trash2,
   Ticket,
+  MessageCircle,
+  ShieldCheck,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import Toast from './Toast';
-import PaymentProofBox from './PaymentProofBox';
+import PayBox from './PayBox';
+import OrderList from './OrderList';
+import { isShownOrder } from '../lib/orders';
+import Loading from './Loading';
+import LoadError from './LoadError';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
-import { getPaylorPaymentStatus, startPaylorPayment } from '../lib/payments';
+import { fee, money } from '../lib/ui';
 
-const CATEGORIES = ['Event', 'Birthday', 'Hike', 'Pool Party', 'Football Match'];
+const CATEGORIES = ['Event', 'Birthday', 'Hike', 'Pool Party', 'Football Match', 'Ticket Sale'];
 
 const CATEGORY_BADGES = {
   Event: 'bg-purple-950/80 text-purple-200 border-purple-500/40',
@@ -22,9 +29,10 @@ const CATEGORY_BADGES = {
   Hike: 'bg-emerald-950/80 text-emerald-200 border-emerald-500/40',
   'Pool Party': 'bg-cyan-950/80 text-cyan-200 border-cyan-500/40',
   'Football Match': 'bg-amber-950/80 text-amber-200 border-amber-500/40',
+  'Ticket Sale': 'bg-sky-950/80 text-sky-200 border-sky-500/40',
 };
 
-export default function CampusEventsHub() {
+export default function CampusEventsHub({ onMessageMember }) {
   const { user, profile } = useAuth();
   const [events, setEvents] = useState([]);
   const [rsvps, setRsvps] = useState([]);
@@ -40,93 +48,45 @@ export default function CampusEventsHub() {
   const [entryFeeKes, setEntryFeeKes] = useState('0');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
-  const [paymentPhone, setPaymentPhone] = useState('');
-  const [payingEventId, setPayingEventId] = useState('');
-  const [watchingReference, setWatchingReference] = useState('');
+  const [ticketsTotal, setTicketsTotal] = useState('50');
+  const [orders, setOrders] = useState([]);
+  const [taken, setTaken] = useState({});
+  const [loadError, setLoadError] = useState('');
+  const [buyingId, setBuyingId] = useState('');
 
   const isAdmin = profile?.role === 'admin';
 
   const loadEventsAndRsvps = useCallback(async () => {
-    if (!supabase) return;
-    setLoading(true);
-
-    const [eventsRes, rsvpsRes] = await Promise.all([
+    const [eventsRes, rsvpsRes, reservationRes, orderRes] = await Promise.all([
       supabase
         .from('campus_events')
         .select(
-          `
-          id,
-          creator_id,
-          category,
-          title,
-          description,
-          venue,
-          event_date,
-          entry_fee_kes,
-          created_at,
-          creator:profiles!campus_events_creator_id_fkey(user_code)
-        `
+          `id, creator_id, category, title, description, venue, event_date, entry_fee_kes,
+          tickets_total, listing_fee_paid, created_at,
+          creator:profiles!campus_events_creator_id_fkey(user_code, full_name)`
         )
         .order('event_date', { ascending: true }),
       supabase.from('campus_event_rsvps').select('id, event_id, user_id'),
+      supabase.rpc('get_reservations'),
+      supabase.from('orders').select('*').eq('kind', 'ticket').order('created_at', { ascending: false }).limit(20),
     ]);
 
-    if (!eventsRes.error && eventsRes.data) {
-      setEvents(eventsRes.data);
-    }
-    if (!rsvpsRes.error && rsvpsRes.data) {
-      setRsvps(rsvpsRes.data);
+    const failed = eventsRes.error || rsvpsRes.error || reservationRes.error || orderRes.error;
+    setLoadError(failed ? failed.message || 'Could not load campus events.' : '');
+    if (!failed) {
+      setEvents(eventsRes.data || []);
+      setRsvps(rsvpsRes.data || []);
+      setTaken(Object.fromEntries(
+        (reservationRes.data || []).filter((row) => row.event_id).map((row) => [row.event_id, Number(row.taken)])
+      ));
+      setOrders((orderRes.data || []).filter(isShownOrder));
     }
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    loadEventsAndRsvps();
+    Promise.resolve().then(loadEventsAndRsvps);
   }, [loadEventsAndRsvps]);
-
-  useEffect(() => {
-    if (!watchingReference) return undefined;
-    let active = true;
-    let timer;
-    let attempts = 0;
-
-    async function checkStatus() {
-      try {
-        const payment = await getPaylorPaymentStatus(watchingReference);
-        if (!active) return;
-        if (payment.status === 'completed') {
-          setWatchingReference('');
-          setFeedback({ type: 'success', text: 'Entry payment confirmed. Your RSVP is now recorded.' });
-          await loadEventsAndRsvps();
-          return;
-        }
-        if (payment.status === 'failed') {
-          setWatchingReference('');
-          setFeedback({ type: 'error', text: `The entry payment was not completed${payment.failure_reason ? ` (${payment.failure_reason})` : ''}. You can try the prompt again.` });
-          return;
-        }
-      } catch {
-        if (!active) return;
-      }
-
-      attempts += 1;
-      if (attempts >= 18) {
-        setWatchingReference('');
-        setFeedback({
-          type: 'error',
-          text: 'Payment confirmation is delayed. Do not pay again; use the event below to check or retry.',
-        });
-        return;
-      }
-      timer = setTimeout(checkStatus, 5000);
-    }
-
-    checkStatus();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [watchingReference, loadEventsAndRsvps]);
 
   const rsvpMap = useMemo(() => {
     const map = {};
@@ -157,6 +117,11 @@ export default function CampusEventsHub() {
       setFeedback({ type: 'error', text: 'Please select a date and time for the event.' });
       return;
     }
+    const isTicketSale = category === 'Ticket Sale';
+    if (isTicketSale && parsedFee <= 0) {
+      setFeedback({ type: 'error', text: 'Enter the price of one ticket.' });
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -178,6 +143,7 @@ export default function CampusEventsHub() {
         venue: venue.trim(),
         event_date: new Date(eventDate).toISOString(),
         entry_fee_kes: parsedFee,
+        ...(isTicketSale ? { tickets_total: Math.max(1, parseInt(ticketsTotal, 10) || 1) } : {}),
       });
       if (error) throw error;
 
@@ -187,7 +153,11 @@ export default function CampusEventsHub() {
       setEventDate('');
       setEntryFeeKes('0');
       setShowCreateForm(false);
-      setFeedback({ type: 'success', text: 'Campus event published!' });
+      setSelectedCategory('All');
+      setFeedback({
+        type: 'success',
+        text: isTicketSale ? 'Saved. Pay the 5% listing fee below to put your tickets on sale.' : 'Campus event published!',
+      });
       await loadEventsAndRsvps();
     } catch (error) {
       setFeedback({ type: 'error', text: error.message || 'Could not publish this event.' });
@@ -197,63 +167,40 @@ export default function CampusEventsHub() {
   }
 
   async function handleToggleRsvp(event) {
-    if (!supabase || !user) return;
-    const current = rsvpMap[event.id];
-
-    if (current?.going) {
-      const { error } = await supabase
-        .from('campus_event_rsvps')
-        .delete()
-        .eq('event_id', event.id)
-        .eq('user_id', user.id);
-      if (!error) {
-        setRsvps((prev) =>
-          prev.filter((r) => !(r.event_id === event.id && r.user_id === user.id))
-        );
-        if (event.entry_fee_kes > 0) {
-          setFeedback({ type: 'success', text: 'RSVP cancelled. M-Pesa entry payments are not refunded by cancelling an RSVP.' });
-        }
-      }
-    } else {
-      if (event.entry_fee_kes > 0) {
-        if (!paymentPhone.trim()) {
-          setFeedback({ type: 'error', text: 'Enter the M-Pesa number that should receive the event-entry prompt.' });
-          return;
-        }
-        setPayingEventId(event.id);
-        setFeedback(null);
-        try {
-          const payment = await startPaylorPayment({
-            purpose: 'event_entry',
-            entityId: event.id,
-            phone: paymentPhone,
-          });
-          if (payment.status === 'completed') {
-            setFeedback({ type: 'success', text: 'Entry payment confirmed. Your RSVP is now recorded.' });
-            await loadEventsAndRsvps();
-          } else {
-            setWatchingReference(payment.reference);
-            setFeedback({ type: 'success', text: 'Payment request is pending. Approve the prompt if it appears; your RSVP is recorded after confirmation.' });
-          }
-        } catch (error) {
-          setFeedback({ type: 'error', text: error.message || 'Could not start the event-entry prompt.' });
-        } finally {
-          setPayingEventId('');
-        }
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from('campus_event_rsvps')
-        .insert({ event_id: event.id, user_id: user.id })
-        .select('id, event_id, user_id')
-        .single();
-      if (!error && data) {
-        setRsvps((prev) => [...prev, data]);
-      } else if (error) {
-        setFeedback({ type: 'error', text: error.message || 'Could not RSVP for this event.' });
-      }
+    if (!user) return;
+    const before = rsvps;
+    const going = rsvpMap[event.id]?.going;
+    // Show the change at once and undo it if the server refuses.
+    setRsvps(going
+      ? before.filter((r) => !(r.event_id === event.id && r.user_id === user.id))
+      : [...before, { id: `pending-${event.id}`, event_id: event.id, user_id: user.id }]);
+    const { error } = going
+      ? await supabase.from('campus_event_rsvps').delete().eq('event_id', event.id).eq('user_id', user.id)
+      : await supabase.from('campus_event_rsvps').insert({ event_id: event.id, user_id: user.id });
+    if (error) {
+      setRsvps(before);
+      setFeedback({ type: 'error', text: error.message || 'Could not update your RSVP.' });
     }
+  }
+
+  function messageSeller(event) {
+    if (!event.creator?.user_code) {
+      setFeedback({ type: 'error', text: 'This seller cannot be contacted right now.' });
+      return;
+    }
+    onMessageMember?.(
+      event.creator.user_code,
+      `Hi, I'd like a ticket for "${event.title}" at ${money(event.entry_fee_kes)} listed on KYU CONNECT. Is one still available?`
+    );
+  }
+
+  async function buyThroughAdmin(event) {
+    setBuyingId(event.id);
+    const { error } = await supabase.rpc('create_order', { p_kind: 'ticket', p_target: event.id });
+    setBuyingId('');
+    if (error) setFeedback({ type: 'error', text: error.message });
+    await loadEventsAndRsvps();
+    if (!error) window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function handleDeleteEvent(eventId) {
@@ -308,6 +255,14 @@ export default function CampusEventsHub() {
       </div>
 
       <Toast message={feedback?.text} type={feedback?.type} onClose={() => setFeedback(null)} />
+
+      <LoadError message={loadError} onRetry={loadEventsAndRsvps} />
+      <OrderList
+        orders={orders}
+        userId={user?.id}
+        onChange={loadEventsAndRsvps}
+        onError={(text) => setFeedback({ type: 'error', text })}
+      />
 
       {showCreateForm && (
         <form
@@ -366,17 +321,39 @@ export default function CampusEventsHub() {
               />
             </div>
             <div>
-              <label className="block text-slate-300 mb-1">Entry Fee (KES, 0 = Free)</label>
+              <label className="block text-slate-300 mb-1">{category === 'Ticket Sale' ? 'Price per ticket (KES)' : 'Entry fee (KES, 0 = free)'}</label>
               <input
                 type="number"
                 min="0"
-                step="10"
+                step="1"
                 value={entryFeeKes}
                 onChange={(e) => setEntryFeeKes(e.target.value)}
                 className="w-full rounded-lg bg-[#0d1126] border border-slate-800 px-3 py-2 text-white focus:border-purple-500 focus:outline-none"
               />
             </div>
           </div>
+
+          {category === 'Ticket Sale' ? (
+            <div className="space-y-2 rounded-lg border border-sky-500/30 bg-sky-950/20 p-3">
+              <label className="block text-slate-300">
+                Number of tickets
+                <input
+                  type="number"
+                  min="1"
+                  max="10000"
+                  required
+                  value={ticketsTotal}
+                  onChange={(e) => setTicketsTotal(e.target.value)}
+                  className="mt-1 w-full rounded-lg bg-[#0d1126] border border-slate-800 px-3 py-2 text-white focus:border-purple-500 focus:outline-none"
+                />
+              </label>
+              <p className="text-sky-200">
+                Before the post goes live you pay a listing fee of 5% of one ticket: {money(fee(entryFeeKes, 0.05))}.
+              </p>
+            </div>
+          ) : (
+            <p className="text-slate-400">Entry fees are paid at the venue. No money is collected in the app.</p>
+          )}
 
           <div>
             <label className="block text-slate-300 mb-1">Details</label>
@@ -395,13 +372,13 @@ export default function CampusEventsHub() {
             disabled={submitting}
             className="w-full rounded-lg bg-gradient-to-r from-purple-600 to-pink-500 py-2 font-semibold text-white hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
           >
-            {submitting ? 'Publishing...' : 'Publish Campus Event'}
+            {submitting ? 'Publishing...' : category === 'Ticket Sale' ? 'Save and pay listing fee' : 'Publish Campus Event'}
           </button>
         </form>
       )}
 
       {loading ? (
-        <p className="py-8 text-center text-xs text-purple-300">Loading campus events...</p>
+        <Loading label="Loading campus events" />
       ) : filteredEvents.length === 0 ? (
         <div className="rounded-xl bg-[#070a18] border border-slate-800 p-6 text-center space-y-1.5">
           <CalendarDays className="h-6 w-6 text-pink-400 mx-auto" />
@@ -411,13 +388,18 @@ export default function CampusEventsHub() {
           </p>
         </div>
       ) : (
-        <div className="space-y-3 max-h-[28rem] overflow-y-auto pr-1">
+        <div className="space-y-3">
           {filteredEvents.map((ev) => {
             const stats = rsvpMap[ev.id] || { count: 0, going: false };
             const canDelete = isAdmin || (user && ev.creator_id === user.id);
             const badgeStyle =
               CATEGORY_BADGES[ev.category] ||
               'bg-purple-950/80 text-purple-200 border-purple-500/40';
+
+            const isTicket = ev.category === 'Ticket Sale';
+            const isOwner = user && ev.creator_id === user.id;
+            const left = Math.max(0, (ev.tickets_total || 0) - (taken[ev.id] || 0));
+            const past = new Date(ev.event_date) <= new Date();
 
             return (
               <div
@@ -437,11 +419,11 @@ export default function CampusEventsHub() {
 
                     <span className="inline-flex items-center gap-1 rounded-lg bg-[#0d1126] border border-slate-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 shrink-0">
                       <Ticket className="h-3 w-3" />
-                      {ev.entry_fee_kes > 0 ? `KES ${ev.entry_fee_kes}` : 'Free'}
+                      {ev.entry_fee_kes > 0 ? `${money(ev.entry_fee_kes)}${isTicket ? ' / ticket' : ' entry'}` : 'Free'}
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-300 leading-relaxed">{ev.description}</p>
+                  <p className="text-xs text-slate-300 leading-relaxed"><Linkify text={ev.description} /></p>
 
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
                     <span className="inline-flex items-center gap-1">
@@ -456,7 +438,7 @@ export default function CampusEventsHub() {
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
                     <span className="text-[11px] text-slate-400">
-                      By {ev.creator?.user_code || 'KyU member'}
+                      By {(isTicket && ev.creator?.full_name) || ev.creator?.user_code || 'KyU member'}
                     </span>
 
                     <div className="flex items-center gap-2">
@@ -471,37 +453,51 @@ export default function CampusEventsHub() {
                       )}
                     </div>
                   </div>
-                  {ev.entry_fee_kes > 0 && !stats.going && (
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        type="tel"
-                        autoComplete="tel"
-                        value={paymentPhone}
-                        onChange={(event) => setPaymentPhone(event.target.value)}
-                        placeholder="M-Pesa number, e.g. 0712345678"
-                        aria-label="M-Pesa number for event-entry prompt"
-                        className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-white placeholder-slate-500"
-                      />
-                      <button
-                        type="button"
-                        disabled={Boolean(payingEventId) || Boolean(watchingReference)}
-                        onClick={() => handleToggleRsvp(ev)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-pink-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                      >
-                        <Ticket className="h-3.5 w-3.5" />
-                        {payingEventId === ev.id ? 'Sending prompt...' : `Pay KES ${ev.entry_fee_kes} & RSVP`}
-                      </button>
-                      <div className="w-full">
-                        <PaymentProofBox purpose="event_entry" entityId={ev.id} />
-                      </div>
+                  {isTicket ? (
+                    <div className="space-y-2">
+                      <p className="text-[11px] text-sky-200">{left > 0 ? `${left} of ${ev.tickets_total} left` : 'Sold out'}</p>
+                      {isOwner && !ev.listing_fee_paid && !past && (
+                        <>
+                          <p className="text-[11px] text-amber-200">Not visible to others until the listing fee is paid.</p>
+                          <PayBox
+                            purpose="ticket_listing"
+                            entityId={ev.id}
+                            amount={fee(ev.entry_fee_kes, 0.05)}
+                            onPaid={loadEventsAndRsvps}
+                          />
+                        </>
+                      )}
+                      {!isOwner && ev.listing_fee_paid && !past && left > 0 && (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={() => messageSeller(ev)}
+                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-semibold text-slate-200"
+                          >
+                            <MessageCircle className="h-4 w-4" /> Message seller
+                          </button>
+                          <button
+                            type="button"
+                            disabled={buyingId === ev.id}
+                            onClick={() => buyThroughAdmin(ev)}
+                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:opacity-50"
+                          >
+                            <ShieldCheck className="h-4 w-4" />
+                            Buy safely · {money(ev.entry_fee_kes + fee(ev.entry_fee_kes, 0.05))}
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  )}
-                  {ev.entry_fee_kes === 0 || stats.going ? (
-                    <div className="flex justify-end">
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-amber-200">
+                        {ev.entry_fee_kes > 0 ? 'Carry the entry fee with you. Do not pay in the app.' : ''}
+                      </span>
                       <button
                         type="button"
+                        aria-pressed={stats.going}
                         onClick={() => handleToggleRsvp(ev)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        className={`ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition cursor-pointer ${
                           stats.going
                             ? 'bg-emerald-600 text-white'
                             : 'bg-gradient-to-r from-purple-600 to-pink-500 text-white hover:opacity-95'
@@ -511,7 +507,7 @@ export default function CampusEventsHub() {
                         {stats.going ? 'Cancel RSVP' : 'RSVP'} ({stats.count})
                       </button>
                     </div>
-                  ) : null}
+                  )}
                 </div>
               </div>
             );

@@ -1,16 +1,18 @@
 # KYU CONNECT ("Meet. Connect. Explore.")
 
-A campus community, social discovery, and admin-assisted introduction platform for **Kirinyaga University** students, built with React, Vite, Tailwind CSS v4, Netlify Functions, Nodemailer, Paylor, and Supabase.
+A campus community, social discovery, and trading platform for **Kirinyaga University** students, built with React, Vite, Tailwind CSS v4, Express on Vercel, Nodemailer, Paylor, and Supabase.
 
 ## Key Features
 
 - **Email OTP Authentication:** Members can sign up with a valid email address and verify it using a six-digit code sent through Nodemailer and SMTP. Accounts support `student` and `admin` roles.
-- **Campus Modules:** Lost & Found with admin-coordinated collection and item photos, anonymous confessions, an admin-reviewed hiring board.
+- **Campus Modules:** Lost & Found with admin-coordinated collection and item photos, anonymous confessions, and paid job posts.
 - **Student Profiles & Searchable Directory:** School/faculty, course, year of study, interests, bio, searchable campus members, member-visible profile photos, and follow controls.
 - **Campus Announcements:** Administrators can publish updates for all members in the notification center.
-- **Admin-Assisted Introductions:** Paylor STK Push checkout for the KES 100 introduction fee, followed by admin-assisted coordination and contact reveal after approval.
-- **Marketplace Escrow:** A seller-paid 10% fee, marked paid only after a verified Paylor payment confirmation.
-- **Paid Campus Events:** Paid RSVPs are recorded only after a verified Paylor payment confirmation.
+- **Contact Exchange:** Two Umalaya partners can pay KES 100 for the admin to swap their numbers.
+- **Marketplace:** Sellers pay a 10% listing fee. Buyers message the seller, or pay the price plus 10% into admin escrow.
+- **Events & Tickets:** Entry fees are paid at the venue. Ticket sellers pay a 5% listing fee; buyers can use escrow for a 5% fee.
+- **Hiring:** Employers pay 10% of the pay amount; the job is posted as soon as the payment is verified.
+- **Payments:** M-Pesa prompt through Paylor, or a pasted M-Pesa code matched against money the admin records.
 - **Campus Safety:** Students can submit safety reports through the in-app reporting flow.
 
 ## Local Development
@@ -25,8 +27,7 @@ npm run dev
 Create `.env.local` from `.env.example` and set your Supabase project URL and public anon key. For local OTP and payment API testing, create `server/.env` from `server/.env.example`, then run the API in a second terminal:
 
 ```powershell
-npm --prefix server install
-npm --prefix server run dev
+npm run server
 ```
 
 Keep server credentials out of frontend `VITE_` variables and source control. For Paylor, set `PAYLOR_API_KEY` and `PAYLOR_WEBHOOK_SECRET` in `server/.env` and keep the merchant's service-credit balance funded. Configure the settlement destination in your Paylor merchant account; the STK Push prompts the payer's mobile number, while collections first settle to your Paylor merchant wallet. For local live testing, expose the API on port 4000 through a public HTTPS tunnel and set `PAYLOR_CALLBACK_URL` to that tunnel's `/api/payments/paylor-callback` URL.
@@ -36,6 +37,8 @@ Apply `supabase/payments.sql` after `supabase/schema.sql`, `supabase/privacy_soc
 After applying `supabase/schema.sql`, `supabase/privacy_social_messaging.sql`, and `supabase/campus_modules.sql`, run `supabase/profile_photos_and_module_repairs.sql` in the Supabase SQL Editor. It repairs older confession column names, restores authenticated hiring-job grants, and configures private profile photo storage.
 
 Then run `supabase/member_features_repair.sql` after `supabase/payments.sql`. It enables member-visible profile photos and Marketplace/Lost & Found image storage, repairs confession author attribution while exposing only a separate anonymous code, restores least-privilege Marketplace and Hiring access, and creates the admin-only campus announcement center.
+
+Finally, run these in order: `supabase/updates_2026_12_22_contact_rules.sql`, `supabase/updates_2026_12_23_payment_confirmation_fix.sql`, then `supabase/updates_2026_12_23_orders_and_payments.sql`.
 
 ## Vercel Deployment
 
@@ -48,10 +51,6 @@ Set these variables in the Vercel project environment settings:
 - Optional server settings: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, `OTP_TTL_MINUTES`.
 
 Set `PAYLOR_CALLBACK_URL` to `https://<your-domain>/api/payments/paylor-callback` and `CLIENT_ORIGIN` to the exact website origin (multiple origins can be comma-separated). Set the Paylor merchant settlement destination in the Paylor merchant account; the app's phone field is the payer's number used for STK Push. Use a long, random `OTP_SECRET`, keep server secrets out of source control, and redeploy after changing environment variables.
-
-## Netlify Deployment
-
-Netlify Functions expose payment and OTP endpoints under `/api/`. Leave `VITE_OTP_API_URL` unset so the frontend uses same-origin routes. Configure the frontend and server environment variables in Netlify's project settings.
 
 ## Android APK
 

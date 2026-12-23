@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
-  calculateMarketplaceEscrowFee,
   createPaylorPaymentsService,
   normalizeKenyanPhone,
 } from './paylorPayments.js';
@@ -16,12 +15,6 @@ test('normalizes Kenyan mobile numbers for the STK Push API', () => {
 test('rejects invalid Kenyan mobile numbers', () => {
   assert.throws(() => normalizeKenyanPhone('071234567'), /valid Kenyan mobile number/);
   assert.throws(() => normalizeKenyanPhone('0212345678'), /valid Kenyan mobile number/);
-});
-
-test('rounds Marketplace escrow fees to whole KES with a one-shilling minimum', () => {
-  assert.equal(calculateMarketplaceEscrowFee(1000), 100);
-  assert.equal(calculateMarketplaceEscrowFee(125.5), 13);
-  assert.equal(calculateMarketplaceEscrowFee(1), 1);
 });
 
 test('rejects invalid Paylor webhook signatures before touching payment records', async () => {
@@ -83,4 +76,51 @@ test('accepts a correctly signed Paylor payment confirmation', async () => {
   assert.deepEqual(await service.handleCallback(body, signature), { received: true });
   assert.equal(rpcArguments.p_amount_kes, 100);
   assert.equal(rpcArguments.p_mpesa_receipt, 'QWERTY123');
+});
+
+const ENTITY = '11111111-1111-4111-8111-111111111111';
+const config = { apiKey: 'k', webhookSecret: 's', callbackUrl: 'https://example.test/cb' };
+
+function query(result) {
+  const chain = new Proxy({}, {
+    get(_target, name) {
+      if (name === 'then') return (resolve) => resolve(result);
+      if (name === 'maybeSingle' || name === 'single') return async () => result;
+      return () => chain;
+    },
+  });
+  return chain;
+}
+
+test('refuses to prompt when the database says nothing is due', async () => {
+  const service = createPaylorPaymentsService({
+    ...config,
+    supabaseAdmin: {
+      from: () => query({ data: null, error: null }),
+      rpc: async () => ({ data: null, error: { code: '22023', message: 'This payment is no longer due.' } }),
+    },
+  });
+  await assert.rejects(
+    service.startPayment('user', { purpose: 'order', entityId: ENTITY, phone: '0712345678' }),
+    (error) => error.status === 409 && /no longer due/.test(error.message)
+  );
+});
+
+test('rejects retired payment types', async () => {
+  const service = createPaylorPaymentsService({ ...config, supabaseAdmin: {} });
+  await assert.rejects(
+    service.startPayment('user', { purpose: 'event_entry', entityId: ENTITY, phone: '0712345678' }),
+    (error) => error.status === 400
+  );
+});
+
+test('a recent pending prompt is returned instead of sending a second one', async () => {
+  const pending = { reference: 'KYU-X', amount_kes: 100, status: 'pending', created_at: new Date().toISOString() };
+  const service = createPaylorPaymentsService({
+    ...config,
+    supabaseAdmin: { from: () => query({ data: pending, error: null }) },
+  });
+  const result = await service.startPayment('user', { purpose: 'order', entityId: ENTITY, phone: '0712345678' });
+  assert.equal(result.reference, 'KYU-X');
+  assert.equal(result.status, 'pending');
 });

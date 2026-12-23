@@ -46,3 +46,12 @@ export function startPaylorPayment({ purpose, entityId, phone }) {
 export function getPaylorPaymentStatus(reference) {
   return paymentRequest(`/api/payments/status?reference=${encodeURIComponent(reference)}`);
 }
+
+// Ask the server to deliver queued notification emails. Failures are not the member's problem.
+export async function flushEmails() {
+  try {
+    await paymentRequest('/api/emails/flush', { method: 'POST' });
+  } catch {
+    // The email stays queued and is sent on a later call.
+  }
+}

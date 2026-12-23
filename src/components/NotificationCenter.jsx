@@ -1,3 +1,4 @@
+import Linkify from './Linkify';
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, Send, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -172,7 +173,7 @@ export default function NotificationCenter() {
                 </time>
               </div>
               <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300">
-                {announcement.message}
+                <Linkify text={announcement.message} />
               </p>
             </article>
           ))

@@ -1,3 +1,4 @@
+import Linkify from './Linkify';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Heart,
@@ -24,12 +25,16 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 
+// One home for each kind of post: the hint tells members where it belongs.
 const FEED_CATEGORIES = [
-  { value: 'campus', label: 'Campus Life' },
-  { value: 'academics', label: 'Academics & Tech' },
-  { value: 'sports', label: 'Sports & Clubs' },
-  { value: 'entertainment', label: 'Vibes & Entertainment' },
+  { value: 'campus', label: 'Campus Life', hint: 'Hostels, notices, lost-and-found chatter and everyday campus news.' },
+  { value: 'academics', label: 'Education', hint: 'Classes, exams, notes, research and study groups.' },
+  { value: 'tech', label: 'Tech', hint: 'Coding, gadgets, apps and the internet.' },
+  { value: 'lifeskills', label: 'Life Skills', hint: 'Money, careers, health, wellbeing and self-growth.' },
+  { value: 'sports', label: 'Sports', hint: 'Matches, teams, fitness and sports clubs.' },
+  { value: 'entertainment', label: 'Entertainment', hint: 'Music, film, memes, fashion and nights out.' },
 ];
+const categoryLabel = (value) => FEED_CATEGORIES.find((c) => c.value === value)?.label || value;
 const FEED_MEDIA_BUCKET = 'feed-media';
 const MAX_FEED_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_FEED_VIDEO_BYTES = 100 * 1024 * 1024; // The project Storage limit must also allow 100 MB (Supabase Pro)
@@ -187,6 +192,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
 
   const [content, setContent] = useState('');
   const [category, setCategory] = useState('campus');
+  const [topic, setTopic] = useState('all');
   const [posting, setPosting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [mediaFile, setMediaFile] = useState(null);
@@ -216,7 +222,10 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       { data: postsData, error: postsError },
       { data: profilesData, error: profilesError },
     ] = await Promise.all([
-      supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(50),
+      (topic === 'all'
+        ? supabase.from('posts').select('*')
+        : supabase.from('posts').select('*').eq('category', topic)
+      ).order('created_at', { ascending: false }).limit(50),
       supabase
         .from('profiles')
         .select('id, user_code, full_name, course, is_kyu_verified, avatar_url, role'),
@@ -350,7 +359,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
     }
 
     await Promise.allSettled(tasks);
-  }, [user]);
+  }, [user, topic]);
 
   useEffect(() => {
     Promise.resolve().then(loadFeed);
@@ -438,6 +447,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
 
       clearMedia();
       setContent('');
+      if (topic !== 'all') setTopic(category);
       setFeedback({ type: 'success', text: 'Posted to the KyU Campus Feed!' });
       await loadFeed();
     } catch (error) {
@@ -623,17 +633,15 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
   const sortedPosts = useMemo(() => {
     const list = [...posts];
     if (sortBy === 'popular') {
-      list.sort((a, b) => {
-        const aScore =
-          reactions.filter((r) => r.post_id === a.id).length * 2 +
-          comments.filter((c) => c.post_id === a.id).length +
-          (postEngagement[a.id]?.repostCount || 0);
-        const bScore =
-          reactions.filter((r) => r.post_id === b.id).length * 2 +
-          comments.filter((c) => c.post_id === b.id).length +
-          (postEngagement[b.id]?.repostCount || 0);
-        return bScore - aScore;
-      });
+      // Trending: engagement that fades as a post ages, measured from the newest post.
+      const newest = Math.max(0, ...list.map((post) => Date.parse(post.created_at) || 0));
+      const score = (post) => (
+        (1 + reactions.filter((r) => r.post_id === post.id).length * 2
+          + comments.filter((c) => c.post_id === post.id).length * 2
+          + (postEngagement[post.id]?.repostCount || 0) * 3)
+        / (((newest - (Date.parse(post.created_at) || 0)) / 3600000 + 24) ** 1.2)
+      );
+      list.sort((a, b) => score(b) - score(a));
     }
     return list;
   }, [posts, reactions, comments, postEngagement, sortBy]);
@@ -646,7 +654,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
       const author = profilesMap[post.author_id];
       return [
         post.content,
-        post.category,
+        categoryLabel(post.category),
         author?.full_name,
         author?.user_code,
         author?.course,
@@ -760,6 +768,25 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
         />
       </label>
 
+      <div role="group" aria-label="Topics" className="flex flex-wrap gap-1.5">
+        {[{ value: 'all', label: 'All' }, ...FEED_CATEGORIES].map((cat) => (
+          <button
+            key={cat.value}
+            type="button"
+            aria-pressed={topic === cat.value}
+            onClick={() => {
+              setTopic(cat.value);
+              if (cat.value !== 'all') setCategory(cat.value);
+            }}
+            className={`min-h-9 rounded-full px-3 text-xs font-semibold transition ${
+              topic === cat.value ? 'bg-purple-600 text-white' : 'border border-slate-700 text-slate-300 hover:border-purple-500'
+            }`}
+          >
+            {cat.label}
+          </button>
+        ))}
+      </div>
+
       <form
         onSubmit={handleCreatePost}
         className="rounded-xl bg-[#070a18] border border-purple-500/30 p-4 space-y-3"
@@ -778,6 +805,8 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
             ))}
           </select>
         </div>
+
+        <p className="text-[11px] text-slate-400">{FEED_CATEGORIES.find((c) => c.value === category)?.hint}</p>
 
         <textarea
           rows={3}
@@ -876,7 +905,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
               sortBy === 'popular' ? 'bg-pink-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Flame className="h-3 w-3" /> Popular
+            <Flame className="h-3 w-3" /> Trending
           </button>
         </div>
       </div>
@@ -976,7 +1005,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
 
                   <div className="flex items-center gap-1.5">
                     <span className="rounded-full bg-purple-950/70 border border-purple-500/30 px-2 py-0.5 text-[10px] text-pink-300">
-                      {post.category}
+                      {categoryLabel(post.category)}
                     </span>
                     {canDelete && (
                       <button
@@ -994,7 +1023,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                 </div>
 
                 <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
-                  {post.content}
+                  <Linkify text={post.content} />
                 </p>
 
                 {post.image_url && (mediaUrls[post.image_url] || /^https?:\/\//i.test(post.image_url)) && (
@@ -1134,7 +1163,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                 Reply
                               </button>
                             </div>
-                            <p className="text-slate-300 mt-0.5">{cmt.body}</p>
+                            <p className="text-slate-300 mt-0.5"><Linkify text={cmt.body} /></p>
                           </div>
 
                           {replies.map((rep) => {
@@ -1156,7 +1185,7 @@ export default function CampusFeed({ onReportUser, onOpenProfile }) {
                                       {repAuthor?.full_name || repAuthor?.user_code || 'KyU member'}:
                                     </button>{' '}
                                   </span>
-                                  <span className="text-slate-300">{rep.body}</span>
+                                  <span className="text-slate-300"><Linkify text={rep.body} /></span>
                                 </div>
                               </div>
                             );

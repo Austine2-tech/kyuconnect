@@ -258,10 +258,14 @@ export function createOtpService({
       const code = String(payload.code || '').trim();
       const password = String(payload.password || '');
       const fullName = String(payload.fullName || '').trim();
+      const termsVersion = String(payload.termsVersion || '').trim().slice(0, 20);
       const otpRequestId = String(payload.otpRequestId || '').trim();
 
       if (!isValidEmail(normalizedEmail)) return result(400, { error: 'Invalid email address.' });
       if (!/^\d{6}$/.test(code)) return result(400, { error: 'Enter the 6-digit code.' });
+      if (purpose === 'signup' && !termsVersion) {
+        return result(400, { error: 'Accept the terms and conditions to create an account.' });
+      }
       if (password.length < 6) {
         return result(400, { error: 'Password must be at least 6 characters.' });
       }
@@ -294,6 +298,16 @@ export function createOtpService({
         return result(429, { error: 'Too many failed attempts. Request a new code.' });
       }
 
+      // Count the attempt before checking it, so parallel guesses cannot share one slot.
+      const { data: claimed, error: claimError } = await supabaseAdmin
+        .from('email_otps')
+        .update({ attempts: otpRecord.attempts + 1 })
+        .eq('id', otpRecord.id)
+        .eq('attempts', otpRecord.attempts)
+        .select('id');
+      if (claimError) return result(500, { error: 'Could not check the code. Please try again.' });
+      if (!claimed?.length) return result(429, { error: 'Please submit the code once and wait.' });
+
       const expectedHash = hashOtp(normalizedEmail, purpose, code);
       if (expectedHash !== otpRecord.code_hash) {
         console.warn('OTP verification mismatch:', {
@@ -301,10 +315,6 @@ export function createOtpService({
           purpose,
           codeLength: code.length,
         });
-        await supabaseAdmin
-          .from('email_otps')
-          .update({ attempts: otpRecord.attempts + 1 })
-          .eq('id', otpRecord.id);
         return result(400, { error: 'Incorrect 6-digit code. Please try again.' });
       }
 
@@ -316,6 +326,8 @@ export function createOtpService({
           user_metadata: {
             full_name: fullName || normalizedEmail.split('@')[0],
             email: normalizedEmail,
+            terms_version: termsVersion,
+            terms_accepted_at: new Date().toISOString(),
           },
         });
 

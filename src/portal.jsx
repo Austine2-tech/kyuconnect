@@ -1,4 +1,4 @@
-﻿import { Fragment, useEffect, useState } from 'react';
+﻿import { Fragment, Suspense, lazy, useEffect, useState } from 'react';
 import {
   ShieldCheck,
   MapPin,
@@ -15,24 +15,29 @@ import {
   Flame,
   Bell,
 } from 'lucide-react';
-import CampusEventsHub from './components/CampusEventsHub';
-import CampusMarketplaceHub from './components/CampusMarketplaceHub';
-import SupportHub from './components/SupportHub';
 import { useAuth, isValidEmail } from './context/AuthContext';
 import { supabase } from './lib/supabase';
-import ProfileSetup from './components/ProfileSetup';
-import IntroductionsHub from './components/IntroductionsHub';
 import SafetyReportModal from './components/SafetyReportModal';
-import CampusFeed from './components/CampusFeed';
-import UmalayaHub from './components/UmalayaHub';
-import { AdminDashboard } from './components/AdminDashboard';
 import PullToRefresh from './components/PullToRefresh';
-import LostAndFoundHub from './components/LostAndFoundHub';
-import ConfessionHub from './components/ConfessionHub';
-import HiringHub from './components/HiringHub';
-import PublicProfileView from './components/PublicProfileView';
-import DirectMessagesHub from './components/DirectMessagesHub';
-import NotificationCenter from './components/NotificationCenter';
+import Loading from './components/Loading';
+import TermsDialog from './components/TermsDialog';
+import Welcome from './components/Welcome';
+import { TERMS_VERSION } from './lib/terms';
+
+// Each module is downloaded the first time it is opened, which keeps the first load small.
+const CampusEventsHub = lazy(() => import('./components/CampusEventsHub'));
+const CampusMarketplaceHub = lazy(() => import('./components/CampusMarketplaceHub'));
+const SupportHub = lazy(() => import('./components/SupportHub'));
+const ProfileSetup = lazy(() => import('./components/ProfileSetup'));
+const CampusFeed = lazy(() => import('./components/CampusFeed'));
+const UmalayaHub = lazy(() => import('./components/UmalayaHub'));
+const LostAndFoundHub = lazy(() => import('./components/LostAndFoundHub'));
+const ConfessionHub = lazy(() => import('./components/ConfessionHub'));
+const HiringHub = lazy(() => import('./components/HiringHub'));
+const PublicProfileView = lazy(() => import('./components/PublicProfileView'));
+const DirectMessagesHub = lazy(() => import('./components/DirectMessagesHub'));
+const NotificationCenter = lazy(() => import('./components/NotificationCenter'));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard').then((module) => ({ default: module.AdminDashboard })));
 
 // Each module gets a solid, clearly visible colour (`bg`) so you can tell where you are at a glance.
 // `a`/`b` are accent tints (r g b) for the highlight over it. Cards stay dark so text stays readable.
@@ -43,7 +48,6 @@ const TAB_THEMES = {
   directory: { a: '56 189 248', b: '99 102 241', bg: '#05060c' },     // sky + indigo: people
   messages: { a: '99 102 241', b: '34 211 238', bg: '#05060c' },      // indigo + cyan: conversation
   events: { a: '249 115 22', b: '217 70 239', bg: '#05060c' },        // orange + fuchsia: party
-  intros: { a: '236 72 153', b: '139 92 246', bg: '#05060c' },        // pink + violet: introductions
   'lost-found': { a: '20 184 166', b: '234 179 8', bg: '#05060c' },   // teal + gold: found treasure
   confessions: { a: '124 58 237', b: '67 56 202', bg: '#05060c' },    // deep violet + midnight indigo: secrets
   hiring: { a: '59 130 246', b: '14 165 233', bg: '#05060c' },        // professional blues
@@ -63,7 +67,7 @@ const PATH_TO_TAB = {
   '/support': 'support',
   '/market': 'market',
   '/events': 'events',
-  '/intros': 'intros',
+  '/intros': 'umalaya', // old links to the removed Intros module
   '/profile': 'profile',
   '/messages': 'messages',
   '/admin': 'admin',
@@ -124,10 +128,12 @@ export function AuthPortal() {
       : ''
   );
   const [reportingMember, setReportingMember] = useState(null);
-  const [introTargetId, setIntroTargetId] = useState('');
   const [dirVersion, setDirVersion] = useState(0);
 
   const [fullName, setFullName] = useState('');
+  const [showTerms, setShowTerms] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [welcomeName, setWelcomeName] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -160,11 +166,6 @@ export function AuthPortal() {
     if (path && typeof window !== 'undefined' && window.location.pathname !== path) {
       window.history.pushState({}, '', path);
     }
-  }
-
-  function requestUmalayaContactExchange(targetId) {
-    setIntroTargetId(targetId);
-    navigateToTab('intros', '/intros');
   }
 
   // Newest admin announcement, so the bell can show an unread dot.
@@ -267,6 +268,29 @@ export function AuthPortal() {
     setSelectedMessageDraft(typeof draftText === 'string' ? draftText : '');
     setSelectedMessageTarget(normalizedCode);
     navigateToTab('messages', `/messages?to=${encodeURIComponent(normalizedCode)}`);
+  }
+
+  async function requestSignupCode() {
+    setSubmitting(true);
+    const result = await sendEmailOtp({ email: normalizedEmail, purpose: 'signup' });
+    setSubmitting(false);
+    if (result.error) {
+      setFeedback({ type: 'error', text: result.error.message });
+      return;
+    }
+    if (!result.data?.requestId) {
+      setFeedback({ type: 'error', text: 'Could not track the verification code. Please request a new one.' });
+      return;
+    }
+    setOtpCode('');
+    setOtpRequestId(result.data.requestId);
+    setAuthView('signup-otp');
+    setFeedback({
+      type: 'success',
+      text:
+        result.data?.message ||
+        `A 6-digit verification code was sent to ${normalizedEmail}. Enter it below to activate your account.`,
+    });
   }
 
   async function handleSubmit(e) {
@@ -380,6 +404,7 @@ export function AuthPortal() {
         password,
         code: otpCode,
         otpRequestId,
+        termsVersion: termsAccepted ? TERMS_VERSION : '',
       });
       setSubmitting(false);
       if (res.error) {
@@ -389,6 +414,7 @@ export function AuthPortal() {
       setOtpCode('');
       setOtpRequestId('');
       setAuthView('form');
+      setWelcomeName(fullName.trim().split(/\s+/)[0] || '');
       if (res.data?.session) {
         setFeedback({
           type: 'success',
@@ -410,26 +436,11 @@ export function AuthPortal() {
         setFeedback({ type: 'error', text: 'Password must be at least 6 characters.' });
         return;
       }
-      setSubmitting(true);
-      const result = await sendEmailOtp({ email: normalizedEmail, purpose: 'signup' });
-      setSubmitting(false);
-      if (result.error) {
-        setFeedback({ type: 'error', text: result.error.message });
+      if (!termsAccepted) {
+        setShowTerms(true);
         return;
       }
-      if (!result.data?.requestId) {
-        setFeedback({ type: 'error', text: 'Could not track the verification code. Please request a new one.' });
-        return;
-      }
-      setOtpCode('');
-      setOtpRequestId(result.data.requestId);
-      setAuthView('signup-otp');
-      setFeedback({
-        type: 'success',
-        text:
-          result.data?.message ||
-          `A 6-digit verification code was sent to ${normalizedEmail}. Enter it below to activate your account.`,
-      });
+      await requestSignupCode();
       return;
     }
 
@@ -461,7 +472,6 @@ export function AuthPortal() {
     { id: 'support', label: 'Support', path: '/support' },
     { id: 'market', label: 'Market', path: '/market' },
     { id: 'events', label: 'Events', path: '/events' },
-    { id: 'intros', label: 'Intros', path: '/intros' },
     { id: 'profile', label: 'Profile', path: '/profile' },
     { id: 'messages', label: 'Messages', path: '/messages' },
     { id: 'lost-found', label: 'Lost & Found', path: '/lost-and-found' },
@@ -580,7 +590,7 @@ export function AuthPortal() {
               </div>
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-white">KYU CONNECT</h1>
-                <p className="text-xs text-slate-400">Campus community, feed, intros &amp; more</p>
+                <p className="text-xs text-slate-400">Campus community, market, events &amp; more</p>
               </div>
             </div>
 
@@ -730,6 +740,7 @@ export function AuthPortal() {
               </div>
 
               <PullToRefresh onRefresh={() => setRefreshKey((value) => value + 1)} />
+              <Suspense fallback={<Loading />}>
               <Fragment key={refreshKey}>
               {activeTab === 'feed' && (
                 <CampusFeed
@@ -739,10 +750,7 @@ export function AuthPortal() {
                 />
               )}
               {activeTab === 'umalaya' && (
-                <UmalayaHub
-                  onReportUser={setReportingMember}
-                  onRequestContactExchange={requestUmalayaContactExchange}
-                />
+                <UmalayaHub onReportUser={setReportingMember} />
               )}
               {activeTab === 'directory' && (
                 <div className="space-y-2 rounded-xl border border-slate-800 bg-[#070a18] p-4 text-xs text-slate-300">
@@ -803,12 +811,7 @@ export function AuthPortal() {
               )}
               {activeTab === 'market' && <CampusMarketplaceHub onMessageMember={openMessage} />}
               {activeTab === 'support' && <SupportHub />}
-              {activeTab === 'events' && <CampusEventsHub />}
-              {activeTab === 'intros' && (
-                <IntroductionsHub
-                  initialTargetId={introTargetId}
-                />
-              )}
+              {activeTab === 'events' && <CampusEventsHub onMessageMember={openMessage} />}
               {activeTab === 'lost-found' && <LostAndFoundHub />}
               {activeTab === 'confessions' && <ConfessionHub />}
               {activeTab === 'hiring' && <HiringHub onMessageMember={openMessage} />}
@@ -830,6 +833,7 @@ export function AuthPortal() {
                 />
               )}
               </Fragment>
+              </Suspense>
               <div aria-hidden="true" className="h-20" />
               <nav
                 aria-label="Main navigation"
@@ -866,11 +870,13 @@ export function AuthPortal() {
               </nav>
             </div>
           ) : activeTab === 'admin' ? (
-            <AdminDashboard
-              currentUser={user}
-              profile={profile}
-              onBackToFeed={() => navigateToTab('feed', '/feed')}
-            />
+            <Suspense fallback={<Loading />}>
+              <AdminDashboard
+                currentUser={user}
+                profile={profile}
+                onBackToFeed={() => navigateToTab('feed', '/feed')}
+              />
+            </Suspense>
           ) : (
             <>
               {!isPasswordRecovery &&
@@ -1160,6 +1166,22 @@ export function AuthPortal() {
           )}
         </div>
       </div>
+
+      {showTerms && (
+        <TermsDialog
+          onAccept={() => {
+            setShowTerms(false);
+            setTermsAccepted(true);
+            requestSignupCode();
+          }}
+          onDecline={() => {
+            setShowTerms(false);
+            setFeedback({ type: 'error', text: 'You need to accept the terms to join KYU CONNECT.' });
+          }}
+        />
+      )}
+
+      {welcomeName !== null && <Welcome name={welcomeName} onClose={() => setWelcomeName(null)} />}
 
       {reportingMember && (
         <SafetyReportModal

@@ -1,3 +1,4 @@
+import Linkify from './Linkify';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, MessageSquareHeart, Send } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -141,7 +142,7 @@ export default function ConfessionHub() {
                 </time>
               </div>
               <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-200">
-                {confession.message}
+                <Linkify text={confession.message} />
               </p>
             </article>
           ))
