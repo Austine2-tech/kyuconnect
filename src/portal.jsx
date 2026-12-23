@@ -228,7 +228,12 @@ export function AuthPortal() {
     };
   }, [user]);
 
-  useEffect(() => { if (activeTab === 'notifications' && latestUpdateAt) { setSeenUpdateAt(latestUpdateAt); try { window.localStorage.setItem('kyu_updates_seen', latestUpdateAt); } catch { /* ignore */ } } }, [activeTab, latestUpdateAt]); function markUpdatesSeen() {
+  // Opening the Updates tab marks the newest update as seen.
+  if (activeTab === 'notifications' && latestUpdateAt && seenUpdateAt !== latestUpdateAt) {
+    setSeenUpdateAt(latestUpdateAt);
+  }
+
+  function markUpdatesSeen() {
     if (!latestUpdateAt) return;
     setSeenUpdateAt(latestUpdateAt);
     try {
@@ -633,7 +638,14 @@ export function AuthPortal() {
             )}
           </div>
 
-          {showActiveSession && isAdmin ? (
+          {showActiveSession && profile?.is_suspended ? (
+            <Suspense fallback={<Loading />}>
+              <p role="alert" className="mb-4 rounded-xl border border-rose-500/40 bg-rose-950/40 p-4 text-sm text-rose-200">
+                Your account is suspended. You can contact Support below to appeal.
+              </p>
+              <SupportHub />
+            </Suspense>
+          ) : showActiveSession && isAdmin ? (
             <Suspense fallback={<Loading />}>
               <AdminConsole currentUser={user} profile={profile} />
             </Suspense>

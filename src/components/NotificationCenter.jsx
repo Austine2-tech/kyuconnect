@@ -49,6 +49,13 @@ export default function NotificationCenter() {
     Promise.resolve().then(loadAnnouncements);
   }, [loadAnnouncements]);
 
+  async function deleteAnnouncement(id) {
+    if (!window.confirm('Delete this update for everyone?')) return;
+    const { error } = await supabase.from('campus_announcements').delete().eq('id', id);
+    if (error) setFeedback({ type: 'error', text: error.message });
+    else await loadAnnouncements();
+  }
+
   async function publishAnnouncement(event) {
     event.preventDefault();
     const cleanTitle = title.trim();
@@ -175,6 +182,11 @@ export default function NotificationCenter() {
               <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300">
                 <Linkify text={announcement.message} />
               </p>
+              {isAdmin && (
+                <button type="button" onClick={() => deleteAnnouncement(announcement.id)} className="min-h-9 rounded-lg border border-rose-500/40 px-3 text-xs font-semibold text-rose-200">
+                  Delete
+                </button>
+              )}
             </article>
           ))
         )}

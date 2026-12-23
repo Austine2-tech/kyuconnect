@@ -10,11 +10,13 @@ import LostAndFoundHub from './LostAndFoundHub';
 import NotificationCenter from './NotificationCenter';
 import SupportHub from './SupportHub';
 import UmalayaHub from './UmalayaHub';
+import FeeSettings from './FeeSettings';
 import SafetyReportModal from './SafetyReportModal';
 
 const SECTIONS = [
   ['work', 'Pending work'],
   ['members', 'Members'],
+  ['fees', 'Fees'],
   ['content', 'Moderate content'],
   ['announce', 'Announcements'],
   ['support', 'Support'],
@@ -84,6 +86,7 @@ export default function AdminConsole({ currentUser, profile }) {
       {['work', 'members', 'log'].includes(section) && (
         <AdminDashboard key={section} section={section} currentUser={currentUser} profile={profile} />
       )}
+      {section === 'fees' && <FeeSettings />}
       {section === 'content' && (
         <>
           <Tabs label="Content areas" items={CONTENT} value={content} onChange={setContent} />

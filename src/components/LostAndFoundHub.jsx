@@ -31,7 +31,8 @@ function Feedback({ feedback }) {
 }
 
 export default function LostAndFoundHub() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
   const [sector, setSector] = useState('lost');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -94,6 +95,13 @@ export default function LostAndFoundHub() {
   useEffect(() => {
     Promise.resolve().then(loadItems);
   }, [loadItems]);
+
+  async function handleDelete(id) {
+    if (!window.confirm('Delete this notice for everyone?')) return;
+    const { error } = await supabase.from('lost_found_items').delete().eq('id', id);
+    if (error) setFeedback({ type: 'error', text: error.message });
+    else await loadItems();
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -357,6 +365,11 @@ export default function LostAndFoundHub() {
               <p className="text-[10px] text-slate-500">
                 Posted {new Date(item.created_at).toLocaleString()}
               </p>
+              {isAdmin && (
+                <button type="button" onClick={() => handleDelete(item.id)} className="min-h-9 rounded-lg border border-rose-500/40 px-3 text-xs font-semibold text-rose-200">
+                  Delete
+                </button>
+              )}
             </article>
           ))}
         </div>

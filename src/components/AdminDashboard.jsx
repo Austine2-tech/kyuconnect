@@ -32,6 +32,22 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed, section = '
 
   const isAdmin = profile?.role === 'admin';
 
+  async function setSuspended(member) {
+    const suspend = !member.is_suspended;
+    const question = suspend
+      ? `Suspend ${member.full_name || member.user_code}? They are signed out and cannot sign in until you restore them.`
+      : `Restore ${member.full_name || member.user_code}?`;
+    if (!window.confirm(question)) return;
+    setError('');
+    setNotice('');
+    const { error: suspendError } = await supabase.rpc('admin_set_suspended', { p_user_code: member.user_code, p_suspended: suspend });
+    if (suspendError) setError(suspendError.message);
+    else {
+      setNotice(suspend ? 'Member suspended.' : 'Member restored.');
+      await loadLogs();
+    }
+  }
+
   const loadLogs = useCallback(async () => {
     if (!supabase || !currentUser || !isAdmin) {
       setLoading(false);
@@ -264,6 +280,7 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed, section = '
                 <th className="px-3 py-2">Registration / Phone</th>
                 <th className="px-3 py-2">Course</th>
                 <th className="px-3 py-2">Role</th>
+                <th className="px-3 py-2">Access</th>
               </tr>
             </thead>
             <tbody>
@@ -280,11 +297,18 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed, section = '
                   </td>
                   <td className="px-3 py-2">{member.course || '—'}</td>
                   <td className="px-3 py-2">{member.role}</td>
+                  <td className="px-3 py-2">
+                    {member.role !== 'admin' && (
+                      <button type="button" onClick={() => setSuspended(member)} className={`min-h-9 rounded-lg border px-3 text-xs font-semibold ${member.is_suspended ? 'border-emerald-500/40 text-emerald-200' : 'border-rose-500/40 text-rose-200'}`}>
+                        {member.is_suspended ? 'Restore' : 'Suspend'}
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
               {privateProfiles.length === 0 && !loading && (
                 <tr>
-                  <td colSpan="5" className="px-3 py-4 text-center text-slate-500">
+                  <td colSpan="6" className="px-3 py-4 text-center text-slate-500">
                     No member profiles found.
                   </td>
                 </tr>
