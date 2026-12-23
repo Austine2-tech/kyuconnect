@@ -100,6 +100,7 @@ do $do$
 declare v_def text; v_new text;
 begin
   v_def := pg_get_functiondef('public.create_order(text,uuid)'::regprocedure);
+  if v_def not like '%item_buyer_pct%' then  -- skip when this file has already run
   v_new := replace(v_def, 'round(v_price * 0.10)', 'round(v_price * public.fee_value(''item_buyer_pct'') / 100.0)');
   v_new := replace(v_new, 'round(v_price * 0.05)', 'round(v_price * public.fee_value(''ticket_buyer_pct'') / 100.0)');
   v_new := replace(v_new, 'if p_kind = ''item'' then', 'if exists (select 1 from public.profiles p where p.id in (
@@ -113,16 +114,21 @@ begin
     raise exception 'create_order is not the expected version';
   end if;
   execute v_new;
+  end if;
 
   v_def := pg_get_functiondef('public.request_member_introduction(uuid,text)'::regprocedure);
+  if v_def not like '%contact_kes%' then  -- skip when this file has already run
   v_new := replace(v_def, '''pending_payment'', 100)', '''pending_payment'', public.fee_value(''contact_kes''))');
   if v_new = v_def then raise exception 'request_member_introduction is not the expected version'; end if;
   execute v_new;
+  end if;
 
   v_def := pg_get_functiondef('public.get_umalaya_listings()'::regprocedure);
+  if v_def not like '%not p.is_suspended%' then  -- skip when this file has already run
   v_new := replace(v_def, 'l.is_active = true', 'l.is_active = true and not p.is_suspended');
   if v_new = v_def then raise exception 'get_umalaya_listings is not the expected version'; end if;
   execute v_new;
+  end if;
 end $do$;
 
 -- ---------------------------------------------------------------------------
