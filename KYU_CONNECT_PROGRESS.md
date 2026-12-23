@@ -1,7 +1,7 @@
 # KYU CONNECT - Development Progress
 
 - **Project:** KYU CONNECT ("Meet. Connect. Explore.")
-- **Stack:** React.js, JavaScript, Tailwind CSS v4, Supabase (PostgreSQL, Auth, Realtime, Storage), Netlify, Git & GitHub
+- **Stack:** React.js, JavaScript, Tailwind CSS v4, Supabase (PostgreSQL, Auth, Realtime, Storage), Vercel, Git & GitHub
 
 ## Completed Steps
 
