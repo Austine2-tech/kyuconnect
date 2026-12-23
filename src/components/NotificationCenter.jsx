@@ -39,7 +39,7 @@ export default function NotificationCenter() {
       setAnnouncements([]);
       setFeedback({ type: 'error', text: error.message || 'Could not load campus updates.' });
     } else {
-      setAnnouncements(data || []);
+      setAnnouncements(data || []); try { if (data?.[0]?.created_at) localStorage.setItem('kyu_updates_seen', data[0].created_at); } catch { /* badge storage unavailable */ }
       setFeedback(null);
     }
     setLoading(false);
@@ -71,7 +71,7 @@ export default function NotificationCenter() {
       setTitle('');
       setMessage('');
       setFeedback({ type: 'success', text: 'Update published to all members.' });
-      await loadAnnouncements();
+      await loadAnnouncements(); setFeedback({ type: 'success', text: 'Update published to all members.' });
     } catch (error) {
       setFeedback({ type: 'error', text: error.message || 'Could not publish this update.' });
     } finally {
