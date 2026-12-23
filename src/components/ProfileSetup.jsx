@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   AlertCircle,
@@ -7,6 +7,7 @@ import {
   Sparkles,
   ImagePlus,
   UserRound,
+  Pencil,
 } from 'lucide-react';
 import { uploadToImageKit, ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
@@ -43,7 +44,104 @@ function getStoredAvatarLocation(value) {
   return { bucket: 'profile-photos', path: value };
 }
 
+function useAvatarUrl(avatarUrl, onError) {
+  const [signedUrl, setSignedUrl] = useState('');
+  useEffect(() => {
+    let active = true;
+    async function loadAvatar() {
+      if (!supabase || !avatarUrl) {
+        setSignedUrl('');
+        return;
+      }
+
+      try {
+        if (/^https?:\/\//i.test(avatarUrl) && !avatarUrl.includes('/storage/v1/object/public/campus-media/')) {
+          if (active) setSignedUrl(ikImage(avatarUrl, 400));
+          return;
+        }
+        const { bucket, path } = getStoredAvatarLocation(avatarUrl);
+        const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 3600);
+        if (error) throw error;
+        if (!data?.signedUrl) throw new Error('Supabase did not return a signed profile photo URL.');
+        if (active) setSignedUrl(data.signedUrl);
+      } catch (error) {
+        if (active) {
+          setSignedUrl('');
+          onError?.(error.message || 'Could not load your profile picture.');
+        }
+      }
+    }
+
+    Promise.resolve().then(loadAvatar);
+    return () => {
+      active = false;
+    };
+  }, [avatarUrl, onError]);
+  return signedUrl;
+}
+
+// A completed profile shows as a short card; the form opens only on request.
 export default function ProfileSetup({ onSaved }) {
+  const { profile } = useAuth();
+  const [editing, setEditing] = useState(false);
+  const [savedText, setSavedText] = useState('');
+  const avatarUrl = useAvatarUrl(profile?.avatar_url);
+
+  if (!profile?.is_profile_complete || editing) {
+    return (
+      <ProfileForm
+        onCancel={profile?.is_profile_complete ? () => setEditing(false) : null}
+        onSaved={(text) => {
+          setSavedText(text);
+          setEditing(false);
+          onSaved?.();
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4 text-sm">
+      {savedText && (
+        <p role="status" className="flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/40 p-3 text-xs text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {savedText}
+        </p>
+      )}
+      <div className="flex flex-col items-center gap-3 rounded-xl border border-slate-800 bg-[#070a18] p-6 text-center">
+        <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-purple-500/40 bg-[#0d1126]">
+          {avatarUrl ? (
+            <img src={avatarUrl} alt="Your profile picture" className="h-full w-full object-cover" />
+          ) : (
+            <UserRound className="h-10 w-10 text-slate-500" aria-hidden="true" />
+          )}
+        </div>
+        <div className="min-w-0 max-w-full">
+          <p className="break-words text-base font-semibold text-white">{profile.full_name}</p>
+          <p className="break-words text-xs text-slate-400">
+            {profile.course}{profile.year_of_study ? ` · Year ${profile.year_of_study}` : ''}
+          </p>
+          {profile.user_code && <p className="mt-1 text-xs text-purple-300">{profile.user_code}</p>}
+        </div>
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-950/70 px-2.5 py-0.5 text-[11px] text-emerald-300">
+          <Sparkles className="h-3 w-3" /> Profile saved
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setSavedText('');
+            setEditing(true);
+          }}
+          className="inline-flex min-h-10 w-full max-w-xs cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 font-semibold text-white hover:opacity-95"
+        >
+          <Pencil className="h-4 w-4" /> Manage profile
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ProfileForm({ onSaved, onCancel }) {
   const { user, profile, refreshProfile } = useAuth();
   const [fullName, setFullName] = useState(() => profile?.full_name || '');
   const [regNumber, setRegNumber] = useState(() => profile?.registration_number || '');
@@ -59,45 +157,14 @@ export default function ProfileSetup({ onSaved }) {
   const [bio, setBio] = useState(() => profile?.bio || '');
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState('');
-  const [avatarSignedUrl, setAvatarSignedUrl] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
+  const showAvatarError = useCallback((text) => setStatus({ type: 'error', text }), []);
+  const avatarSignedUrl = useAvatarUrl(profile?.avatar_url, showAvatarError);
 
   useEffect(() => () => {
     if (avatarPreview.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
   }, [avatarPreview]);
-
-  useEffect(() => {
-    let active = true;
-    async function loadAvatar() {
-      if (!supabase || !profile?.avatar_url) {
-        setAvatarSignedUrl('');
-        return;
-      }
-
-      try {
-        if (/^https?:\/\//i.test(profile.avatar_url) && !profile.avatar_url.includes('/storage/v1/object/public/campus-media/')) {
-          if (active) setAvatarSignedUrl(ikImage(profile.avatar_url, 400));
-          return;
-        }
-        const { bucket, path } = getStoredAvatarLocation(profile.avatar_url);
-        const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 3600);
-        if (error) throw error;
-        if (!data?.signedUrl) throw new Error('Supabase did not return a signed profile photo URL.');
-        if (active) setAvatarSignedUrl(data.signedUrl);
-      } catch (error) {
-        if (active) {
-          setAvatarSignedUrl('');
-          setStatus({ type: 'error', text: error.message || 'Could not load your profile picture.' });
-        }
-      }
-    }
-
-    Promise.resolve().then(loadAvatar);
-    return () => {
-      active = false;
-    };
-  }, [profile?.avatar_url]);
 
   function handleSelectAvatar(event) {
     const file = event.target.files?.[0];
@@ -216,13 +283,9 @@ export default function ProfileSetup({ onSaved }) {
       }
 
       await refreshProfile();
-      setStatus({
-        type: 'success',
-        text: avatarFile
-          ? 'Your private account details and profile picture have been saved.'
-          : 'Your private account details have been saved.',
-      });
-      if (onSaved) onSaved();
+      onSaved(avatarFile
+        ? 'Your private account details and profile picture have been saved.'
+        : 'Your private account details have been saved.');
     } catch (error) {
       if (uploadedAvatarPath && !/^https?:\/\//.test(uploadedAvatarPath)) {
         try {
@@ -248,20 +311,22 @@ export default function ProfileSetup({ onSaved }) {
 
   return (
     <form onSubmit={handleSaveProfile} className="space-y-4 text-sm">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
-        <div className="flex items-center gap-2 text-white font-semibold">
-          <GraduationCap className="h-4 w-4 text-pink-400" />
-          <span>Kirinyaga University Student Profile</span>
+      <div className="space-y-1.5 pb-2 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-white font-semibold">
+            <GraduationCap className="h-4 w-4 shrink-0 text-pink-400" />
+            <span>Kirinyaga University Student Profile</span>
+          </div>
+          {profile?.is_profile_complete && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 px-2.5 py-0.5 text-[11px] text-emerald-300">
+              <Sparkles className="h-3 w-3" /> Complete
+            </span>
+          )}
         </div>
         <p className="text-xs text-slate-400">
           Your real name, registration number, and phone number are private to you and authorized
           administrators. Other members see your anonymous ID.
         </p>
-        {profile?.is_profile_complete && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 px-2.5 py-0.5 text-[11px] text-emerald-300">
-            <Sparkles className="h-3 w-3" /> Complete
-          </span>
-        )}
       </div>
 
       <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#070a18] p-4 sm:flex-row sm:items-center">
@@ -458,6 +523,16 @@ export default function ProfileSetup({ onSaved }) {
         <Save className="h-4 w-4" />
         {saving ? 'Saving Profile...' : 'Save Student Profile'}
       </button>
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="w-full cursor-pointer rounded-xl border border-slate-700 py-2.5 font-semibold text-slate-300 hover:bg-slate-800/60 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      )}
     </form>
   );
 }
