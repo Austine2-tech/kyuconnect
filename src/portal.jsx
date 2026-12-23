@@ -228,7 +228,7 @@ export function AuthPortal() {
     };
   }, [user]);
 
-  function markUpdatesSeen() {
+  useEffect(() => { if (activeTab === 'notifications' && latestUpdateAt) { setSeenUpdateAt(latestUpdateAt); try { window.localStorage.setItem('kyu_updates_seen', latestUpdateAt); } catch { /* ignore */ } } }, [activeTab, latestUpdateAt]); function markUpdatesSeen() {
     if (!latestUpdateAt) return;
     setSeenUpdateAt(latestUpdateAt);
     try {
@@ -237,7 +237,7 @@ export function AuthPortal() {
       // Unread marker is a convenience only.
     }
   }
-  const hasUnreadUpdate = Boolean(latestUpdateAt) && latestUpdateAt !== seenUpdateAt && activeTab !== 'notifications';
+  const hasUnreadUpdate = Boolean(latestUpdateAt) && latestUpdateAt > seenUpdateAt && activeTab !== 'notifications';
 
   useEffect(() => {
     if (!supabase || !user) return;
@@ -317,7 +317,7 @@ export function AuthPortal() {
       setNewPassword('');
       setConfirmPassword('');
       setAuthView('form');
-      setMode('login');
+      setMode('login'); setPassword(''); setOtpCode(''); setOtpRequestId(''); setPassword(''); setNewPassword(''); setConfirmPassword('');
       setFeedback({ type: 'success', text: 'Password updated! You are signed in to KYU CONNECT.' });
       return;
     }
@@ -382,9 +382,9 @@ export function AuthPortal() {
       setNewPassword('');
       setConfirmPassword('');
       setPassword('');
-      setOtpRequestId('');
+      setOtpRequestId(''); setPassword('');
       setAuthView('form');
-      setMode('login');
+      setMode('login'); setPassword(''); setOtpCode(''); setOtpRequestId(''); setPassword(''); setNewPassword(''); setConfirmPassword('');
       setFeedback({
         type: 'success',
         text: 'Password reset! Sign in with your email and new password.',
@@ -413,7 +413,7 @@ export function AuthPortal() {
         return;
       }
       setOtpCode('');
-      setOtpRequestId('');
+      setOtpRequestId(''); setPassword('');
       setAuthView('form');
       setWelcomeName(fullName.trim().split(/\s+/)[0] || '');
       if (res.data?.session) {
@@ -422,7 +422,7 @@ export function AuthPortal() {
           text: 'Email verified and account created! Complete your campus profile below.',
         });
       } else {
-        setMode('login');
+        setMode('login'); setPassword(''); setOtpCode(''); setOtpRequestId(''); setPassword(''); setNewPassword(''); setConfirmPassword('');
         setFeedback({
           type: 'success',
           text: 'Email verified and account created! Sign in with your email and password.',
@@ -447,7 +447,7 @@ export function AuthPortal() {
 
     // Standard email + password sign in
     setSubmitting(true);
-    const result = await signInStudent({ email: normalizedEmail, password });
+    const result = await signInStudent({ email: normalizedEmail, password }); if (!result.error) setPassword('');
     setSubmitting(false);
 
     if (result.error) {
@@ -672,10 +672,10 @@ export function AuthPortal() {
                   Dashboard
                   {unreadMessages > 0 && (
                     <span
-                      aria-label={`${unreadMessages} unread messages`}
+                      aria-label={`${unreadMessages > 99 ? '99+' : unreadMessages} unread messages`}
                       className="rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
                     >
-                      {unreadMessages}
+                      {unreadMessages > 99 ? '99+' : unreadMessages}
                     </span>
                   )}
                   <ChevronDown
@@ -731,7 +731,7 @@ export function AuthPortal() {
                                 {item.label}
                                 {item.id === 'messages' && unreadMessages > 0 && (
                                   <span className="rounded-full bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                    {unreadMessages}
+                                    {unreadMessages > 99 ? '99+' : unreadMessages}
                                   </span>
                                 )}
                               </span>
@@ -892,7 +892,7 @@ export function AuthPortal() {
                     <button
                       type="button"
                       onClick={() => {
-                        setMode('signup');
+                        setMode('signup'); setPassword(''); setOtpCode(''); setOtpRequestId(''); setPassword(''); setNewPassword(''); setConfirmPassword('');
                         setAuthView('form');
                         setFeedback(null);
                       }}
@@ -907,7 +907,7 @@ export function AuthPortal() {
                     <button
                       type="button"
                       onClick={() => {
-                        setMode('login');
+                        setMode('login'); setPassword(''); setOtpCode(''); setOtpRequestId(''); setPassword(''); setNewPassword(''); setConfirmPassword('');
                         setAuthView('form');
                         setFeedback(null);
                       }}
@@ -933,7 +933,7 @@ export function AuthPortal() {
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g., Wanjiku Mwangi"
+                        name="name" autoComplete="name" placeholder="e.g., Wanjiku Mwangi"
                         className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
                       />
                     </div>
@@ -953,7 +953,7 @@ export function AuthPortal() {
                           required
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          placeholder="you@example.com"
+                          name="email" autoComplete="email" placeholder="you@example.com"
                           className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
                         />
                       </div>
@@ -976,7 +976,7 @@ export function AuthPortal() {
                         minLength={6}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 6 characters"
+                        name="new-password" autoComplete="new-password" placeholder="At least 6 characters"
                         className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
                       />
                     </div>
@@ -994,7 +994,7 @@ export function AuthPortal() {
                         minLength={6}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Your password"
+                        name="current-password" autoComplete="current-password" placeholder="Your password"
                         className="w-full rounded-xl bg-[#070a18] border border-slate-800 pl-9 pr-3 py-2.5 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
                       />
                     </div>
@@ -1023,7 +1023,7 @@ export function AuthPortal() {
                         onClick={() => {
                           setAuthView('form');
                           setOtpCode('');
-                          setOtpRequestId('');
+                          setOtpRequestId(''); setPassword('');
                           setFeedback(null);
                         }}
                         className="text-pink-400 hover:underline cursor-pointer"
@@ -1063,7 +1063,7 @@ export function AuthPortal() {
                       type="password"
                       required
                       minLength={6}
-                      placeholder="Confirm new password"
+                      name="confirm-new-password" autoComplete="new-password" placeholder="Confirm new password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       className="w-full rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-xs text-white focus:border-pink-500 focus:outline-none"
@@ -1074,7 +1074,7 @@ export function AuthPortal() {
                         onClick={() => {
                           setAuthView('form');
                           setOtpCode('');
-                          setOtpRequestId('');
+                          setOtpRequestId(''); setPassword('');
                           setNewPassword('');
                           setConfirmPassword('');
                           setFeedback(null);
@@ -1103,7 +1103,7 @@ export function AuthPortal() {
                       type="password"
                       required
                       minLength={6}
-                      placeholder="Confirm new password"
+                      name="confirm-new-password" autoComplete="new-password" placeholder="Confirm new password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       className="w-full rounded-lg border border-slate-700 bg-[#0c1126] px-3 py-2 text-xs text-white focus:border-pink-500 focus:outline-none"
@@ -1120,7 +1120,7 @@ export function AuthPortal() {
                       <button
                         type="button"
                         onClick={() => {
-                          setAuthView(authView === 'forgot' ? 'form' : 'forgot');
+                          setAuthView(authView === 'forgot' ? 'form' : 'forgot'); setPassword(''); setOtpCode(''); setNewPassword(''); setConfirmPassword('');
                           setFeedback(null);
                         }}
                         className="text-pink-400 hover:underline cursor-pointer"
