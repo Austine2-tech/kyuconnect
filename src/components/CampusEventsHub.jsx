@@ -215,7 +215,7 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
 
   async function buyThroughAdmin(event) {
     setBuyingId(event.id);
-    const { error } = await supabase.rpc('create_order', { p_kind: 'ticket', p_target: event.id });
+    setFeedback(null); let error; try { ({ error } = await supabase.rpc('create_order', { p_kind: 'ticket', p_target: event.id })); } catch (e) { error = e; } if (!error) setFeedback({ type: 'success', text: 'Ticket reserved through admin. Check your orders below for next steps.' });
     setBuyingId('');
     if (error) setFeedback({ type: 'error', text: error.message });
     await loadEventsAndRsvps();
@@ -514,7 +514,7 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
                           className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:opacity-50"
                         >
                           <ShieldCheck className="h-4 w-4" />
-                          Buy safely · {money(ev.entry_fee_kes + fee(ev.entry_fee_kes, 0.05))}
+                          {buyingId === ev.id ? 'Reserving...' : 'Buy safely'} · {money(ev.entry_fee_kes + fee(ev.entry_fee_kes, 0.05))}
                         </button>
                       )}
                     </div>
