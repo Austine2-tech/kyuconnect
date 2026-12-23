@@ -228,7 +228,12 @@ export function AuthPortal() {
     };
   }, [user]);
 
-  useEffect(() => { if (activeTab === 'notifications' && latestUpdateAt) { setSeenUpdateAt(latestUpdateAt); try { window.localStorage.setItem('kyu_updates_seen', latestUpdateAt); } catch { /* ignore */ } } }, [activeTab, latestUpdateAt]); function markUpdatesSeen() {
+  // Opening the Updates tab marks the newest update as seen.
+  if (activeTab === 'notifications' && latestUpdateAt && seenUpdateAt !== latestUpdateAt) {
+    setSeenUpdateAt(latestUpdateAt);
+  }
+
+  function markUpdatesSeen() {
     if (!latestUpdateAt) return;
     setSeenUpdateAt(latestUpdateAt);
     try {
