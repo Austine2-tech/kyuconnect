@@ -5,6 +5,7 @@ import { uploadToImageKit, ikImage } from '../lib/imagekit';
 import { supabase } from '../lib/supabase';
 import Toast from './Toast';
 import PayBox from './PayBox';
+import { useFees } from '../lib/fees';
 import OrderList from './OrderList';
 import { isShownOrder } from '../lib/orders';
 import Loading from './Loading';
@@ -18,6 +19,7 @@ const FILTERS = [['all', 'For sale'], ['in_escrow', 'In escrow'], ['sold', 'Sold
 export default function CampusMarketplaceHub({ onMessageMember }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const fees = useFees();
 
   const [items, setItems] = useState([]);
   const [interests, setInterests] = useState([]);
@@ -45,7 +47,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
     return Number.isFinite(p) && p > 0 ? p : 0;
   }, [sellingPrice]);
 
-  const previewListingFee = fee(numericPrice, 0.1);
+  const previewListingFee = fee(numericPrice, fees.item_listing_pct / 100);
 
   const loadMarketplace = useCallback(async () => {
     setLoadError('');
@@ -54,7 +56,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
       const [itemsResult, interestResult, reservationResult, orderResult] = await Promise.all([
         supabase
           .from('marketplace_items')
-          .select('id, seller_id, item_name, caption, image_url, selling_price, seller_escrow_fee_paid, is_approved, status, sold_at, created_at')
+          .select('id, seller_id, item_name, caption, image_url, selling_price, seller_escrow_fee_paid, is_approved, status, sold_at, listing_fee_pct, created_at')
           .order('created_at', { ascending: false }),
         supabase.from('marketplace_interests').select('id, item_id, buyer_id'),
         supabase.rpc('get_reservations'),
@@ -272,7 +274,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
             <ShoppingBag className="h-5 w-5 text-emerald-400" />
             <h2 className="text-lg font-bold tracking-tight">KYU Marketplace</h2>
           </div>
-          <p className="mt-1 text-xs text-slate-400">Message the seller, or pay safely through the admin. Posting costs 10% of the price.</p>
+          <p className="mt-1 text-xs text-slate-400">Message the seller, or pay safely through the admin. Posting costs {fees.item_listing_pct}% of the price.</p>
         </div>
         <button type="button" onClick={() => setShowForm((v) => !v)} className={PRIMARY}>
           {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -348,7 +350,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
           </div>
 
           <p className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
-            Price <strong>{money(numericPrice)}</strong> · Listing fee you pay after posting (10%) <strong>{money(previewListingFee)}</strong>
+            Price <strong>{money(numericPrice)}</strong> · Listing fee you pay after posting ({fees.item_listing_pct}%) <strong>{money(previewListingFee)}</strong>
           </p>
 
           <div className="flex justify-end">
@@ -421,7 +423,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
                           <MessageCircle className="h-4 w-4" /> Message seller
                         </button>
                         <button type="button" disabled={isReserved || busyId === item.id} onClick={() => handleBuyThroughAdmin(item)} className={SUCCESS}>
-                          <ShieldCheck className="h-4 w-4" /> {busyId === item.id ? 'Reserving...' : 'Buy safely'} · {money(fee(item.selling_price, 1) + fee(fee(item.selling_price, 1), 0.1))}
+                          <ShieldCheck className="h-4 w-4" /> {busyId === item.id ? 'Reserving...' : 'Buy safely'} · {money(fee(item.selling_price, 1) + fee(fee(item.selling_price, 1), fees.item_buyer_pct / 100))}
                         </button>
                       </div>
                     )}
@@ -429,7 +431,7 @@ export default function CampusMarketplaceHub({ onMessageMember }) {
                     {isOwner && !item.seller_escrow_fee_paid && item.status === 'available' && (
                       <>
                         <p className="text-[11px] text-amber-200">Pay the listing fee and your item goes live automatically.</p>
-                        <PayBox purpose="marketplace_escrow" entityId={item.id} amount={fee(item.selling_price, 0.1)} onPaid={loadMarketplace} />
+                        <PayBox purpose="marketplace_escrow" entityId={item.id} amount={fee(item.selling_price, (item.listing_fee_pct || 10) / 100)} onPaid={loadMarketplace} />
                       </>
                     )}
 

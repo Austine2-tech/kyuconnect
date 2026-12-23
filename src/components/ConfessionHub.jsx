@@ -6,7 +6,8 @@ import { useAuth } from '../context/AuthContext';
 import { CONTACT_SHARING_NOTICE, detectContactSharing } from '../lib/contactSafety';
 
 export default function ConfessionHub() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
   const [confessions, setConfessions] = useState([]);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -35,6 +36,13 @@ export default function ConfessionHub() {
   useEffect(() => {
     Promise.resolve().then(loadConfessions);
   }, [loadConfessions]);
+
+  async function handleDelete(id) {
+    if (!window.confirm('Delete this confession for everyone?')) return;
+    const { error } = await supabase.from('confessions').delete().eq('id', id);
+    if (error) setFeedback({ type: 'error', text: error.message });
+    else setConfessions((current) => current.filter((item) => item.id !== id));
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -144,6 +152,11 @@ export default function ConfessionHub() {
               <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-200">
                 <Linkify text={confession.message} />
               </p>
+              {isAdmin && (
+                <button type="button" onClick={() => handleDelete(confession.id)} className="min-h-9 rounded-lg border border-rose-500/40 px-3 text-xs font-semibold text-rose-200">
+                  Delete
+                </button>
+              )}
             </article>
           ))
         )}

@@ -633,7 +633,14 @@ export function AuthPortal() {
             )}
           </div>
 
-          {showActiveSession && isAdmin ? (
+          {showActiveSession && profile?.is_suspended ? (
+            <Suspense fallback={<Loading />}>
+              <p role="alert" className="mb-4 rounded-xl border border-rose-500/40 bg-rose-950/40 p-4 text-sm text-rose-200">
+                Your account is suspended. You can contact Support below to appeal.
+              </p>
+              <SupportHub />
+            </Suspense>
+          ) : showActiveSession && isAdmin ? (
             <Suspense fallback={<Loading />}>
               <AdminConsole currentUser={user} profile={profile} />
             </Suspense>

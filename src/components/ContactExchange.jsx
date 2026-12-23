@@ -5,6 +5,7 @@ import PayBox from './PayBox';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 import { CARD, INPUT, PRIMARY, SECONDARY } from '../lib/ui';
 import { flushEmails } from '../lib/payments';
+import { useFees } from '../lib/fees';
 
 // One row per partner: a paid request wins over an unpaid one, then the newest.
 const RANK = { under_review: 3, pending_payment: 2, approved: 1, declined: 0 };
@@ -26,6 +27,7 @@ const STATUS = {
 
 // Paid, admin-handled swap of phone numbers between two Umalaya partners.
 export default function ContactExchange({ partnerCode = '' }) {
+  const fees = useFees();
   const [requests, setRequests] = useState([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -91,7 +93,7 @@ export default function ContactExchange({ partnerCode = '' }) {
     <section aria-label="Contact exchange" className={`${CARD} space-y-3 border-amber-500/30 p-3`}>
       <div className="flex items-center gap-2 text-amber-100">
         <HeartHandshake className="h-4 w-4" />
-        <h3 className="text-sm font-semibold">Contact exchange · KES 100</h3>
+        <h3 className="text-sm font-semibold">Contact exchange · KES {fees.contact_kes}</h3>
       </div>
       {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
 

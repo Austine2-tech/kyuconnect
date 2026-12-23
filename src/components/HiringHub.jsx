@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import Toast from './Toast';
 import PayBox from './PayBox';
+import { useFees } from '../lib/fees';
 import Loading from './Loading';
 import LoadError from './LoadError';
 import { CARD, INPUT, PRIMARY, SECONDARY, fee, money } from '../lib/ui';
@@ -15,6 +16,7 @@ const EMPTY = { role: '', organization: '', amount: '', period: PERIODS[0], desc
 export default function HiringHub({ onMessageMember }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const fees = useFees();
   const [jobs, setJobs] = useState([]);
   const [employers, setEmployers] = useState({});
   const [loading, setLoading] = useState(true);
@@ -27,7 +29,7 @@ export default function HiringHub({ onMessageMember }) {
   const loadJobs = useCallback(async () => {
     const { data, error } = await supabase
       .from('hiring_jobs')
-      .select('id, created_by, role_title, organization, pay_rate, pay_amount_kes, description, status, is_approved, created_at')
+      .select('id, created_by, role_title, organization, pay_rate, pay_amount_kes, listing_fee_pct, description, status, is_approved, created_at')
       .eq('status', 'open')
       .order('created_at', { ascending: false });
     if (error) {
@@ -71,7 +73,7 @@ export default function HiringHub({ onMessageMember }) {
     }
     setForm(EMPTY);
     setShowForm(false);
-    setFeedback({ type: 'success', text: 'Saved. Pay the 10% fee below and your job is posted automatically.' });
+    setFeedback({ type: 'success', text: 'Saved. Pay the posting fee below and your job is posted automatically.' });
     await loadJobs();
   }
 
@@ -99,7 +101,7 @@ export default function HiringHub({ onMessageMember }) {
             <BriefcaseBusiness className="h-5 w-5 text-cyan-300" />
             <h1 className="text-lg font-bold">Campus Hiring</h1>
           </div>
-          <p className="mt-1 text-xs text-slate-400">Message employers directly. Posting a job costs 10% of the pay.</p>
+          <p className="mt-1 text-xs text-slate-400">Message employers directly. Posting a job costs {fees.job_pct}% of the pay.</p>
         </div>
         <button type="button" onClick={() => setShowForm((open) => !open)} className={PRIMARY}>
           {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -138,7 +140,7 @@ export default function HiringHub({ onMessageMember }) {
             <textarea required minLength={10} maxLength={3000} rows={4} value={form.description} onChange={set('description')} className={`${INPUT} mt-1 resize-y`} />
           </label>
           <p className="text-xs text-amber-200">
-            Your name shows on the post. Fee to post (10% of pay): <strong>{money(amount ? fee(amount, 0.1) : 0)}</strong>
+            Your name shows on the post. Fee to post ({fees.job_pct}% of pay): <strong>{money(amount ? fee(amount, fees.job_pct / 100) : 0)}</strong>
           </p>
           <button type="submit" disabled={submitting} className={PRIMARY}>
             {submitting ? 'Saving...' : 'Save and pay fee'}
@@ -175,7 +177,7 @@ export default function HiringHub({ onMessageMember }) {
                 {own && !job.is_approved && (job.pay_amount_kes ? (
                   <>
                     <p className="text-[11px] text-amber-200">Only you can see this until the fee is paid.</p>
-                    <PayBox purpose="job_posting" entityId={job.id} amount={fee(job.pay_amount_kes, 0.1)} onPaid={loadJobs} />
+                    <PayBox purpose="job_posting" entityId={job.id} amount={fee(job.pay_amount_kes, (job.listing_fee_pct || 10) / 100)} onPaid={loadJobs} />
                   </>
                 ) : (
                   <p className="text-[11px] text-amber-200">This older post has no pay amount. Remove it and post it again.</p>

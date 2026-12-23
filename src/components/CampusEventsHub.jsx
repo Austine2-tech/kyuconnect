@@ -13,6 +13,7 @@ import {
 import { supabase } from '../lib/supabase';
 import Toast from './Toast';
 import PayBox from './PayBox';
+import { useFees } from '../lib/fees';
 import OrderList from './OrderList';
 import { isShownOrder } from '../lib/orders';
 import Loading from './Loading';
@@ -55,6 +56,7 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
   const [buyingId, setBuyingId] = useState('');
 
   const isAdmin = profile?.role === 'admin';
+  const fees = useFees();
 
   const loadEventsAndRsvps = useCallback(async () => {
     const [eventsRes, rsvpsRes, reservationRes, orderRes] = await Promise.all([
@@ -62,7 +64,7 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
         .from('campus_events')
         .select(
           `id, creator_id, category, title, description, venue, event_date, entry_fee_kes,
-          tickets_total, tickets_listed, listing_fee_paid, created_at,
+          tickets_total, tickets_listed, listing_fee_paid, listing_fee_pct, created_at,
           creator:profiles!campus_events_creator_id_fkey(user_code, full_name)`
         )
         .order('event_date', { ascending: true }),
@@ -162,7 +164,7 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
       if (isTicketSale) window.scrollTo({ top: 0, behavior: 'smooth' });
       setFeedback({
         type: 'success',
-        text: isTicketSale ? 'Saved. Now pay the 5% listing fee to publish your tickets.' : 'Campus event published!',
+        text: isTicketSale ? 'Saved. Now pay the listing fee to publish your tickets.' : 'Campus event published!',
       });
       await loadEventsAndRsvps();
     } catch (error) {
@@ -286,8 +288,8 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
       {unpublished.map((ev) => (
         <div key={ev.id} className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-950/20 p-3 text-xs">
           <p className="font-semibold text-amber-100">Pay to publish: {ev.title}</p>
-          <p className="text-slate-300">Nobody else can see these tickets until the 5% listing fee is paid.</p>
-          <PayBox purpose="ticket_listing" entityId={ev.id} amount={fee(ev.entry_fee_kes, 0.05)} onPaid={loadEventsAndRsvps} />
+          <p className="text-slate-300">Nobody else can see these tickets until the {ev.listing_fee_pct || 5}% listing fee is paid.</p>
+          <PayBox purpose="ticket_listing" entityId={ev.id} amount={fee(ev.entry_fee_kes, (ev.listing_fee_pct || 5) / 100)} onPaid={loadEventsAndRsvps} />
           <button type="button" onClick={() => handleDeleteEvent(ev.id)} className="text-rose-300 underline">Delete this draft</button>
         </div>
       ))}
@@ -380,7 +382,7 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
                 />
               </label>
               <p className="text-sky-200">
-                Before the post goes live you pay a listing fee of 5% of one ticket: {money(fee(entryFeeKes, 0.05))}.
+                Before the post goes live you pay a listing fee of {fees.ticket_listing_pct}% of one ticket: {money(fee(entryFeeKes, fees.ticket_listing_pct / 100))}.
               </p>
             </div>
           ) : (
@@ -514,7 +516,7 @@ export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
                           className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:opacity-50"
                         >
                           <ShieldCheck className="h-4 w-4" />
-                          {buyingId === ev.id ? 'Reserving...' : 'Buy safely'} · {money(ev.entry_fee_kes + fee(ev.entry_fee_kes, 0.05))}
+                          {buyingId === ev.id ? 'Reserving...' : 'Buy safely'} · {money(ev.entry_fee_kes + fee(ev.entry_fee_kes, fees.ticket_buyer_pct / 100))}
                         </button>
                       )}
                     </div>
