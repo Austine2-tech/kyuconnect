@@ -5,7 +5,9 @@ import AdminWorkQueue from './AdminWorkQueue';
 
 const STATUS_OPTIONS = ['completed', 'pending', 'reviewed', 'reverted'];
 
-export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
+export function AdminDashboard({ currentUser, profile, onBackToFeed, section = '' }) {
+  // With a section, only that part is shown (used by the admin console).
+  const show = (name) => !section || section === name;
   const [logs, setLogs] = useState([]);
   const [privateProfiles, setPrivateProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -199,6 +201,7 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
 
   return (
     <div className="space-y-6 text-slate-200">
+      {!section && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
@@ -229,6 +232,7 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
           </button>
         </div>
       </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
@@ -241,8 +245,9 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
         </div>
       )}
 
-      <AdminWorkQueue />
+      {show('work') && <AdminWorkQueue />}
 
+      {show('members') && (
       <section className="space-y-3 rounded-2xl border border-slate-800 bg-[#070a18] p-5">
         <div>
           <h2 className="text-sm font-semibold text-white">Private Member Information</h2>
@@ -288,7 +293,10 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
           </table>
         </div>
       </section>
+      )}
 
+      {show('log') && (
+      <>
       <form
         onSubmit={handleCreateLog}
         className="rounded-2xl border border-slate-800 bg-[#070a18] p-5 space-y-4"
@@ -511,6 +519,8 @@ export function AdminDashboard({ currentUser, profile, onBackToFeed }) {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

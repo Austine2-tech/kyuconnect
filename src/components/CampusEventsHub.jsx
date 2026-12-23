@@ -32,7 +32,7 @@ const CATEGORY_BADGES = {
   'Ticket Sale': 'bg-sky-950/80 text-sky-200 border-sky-500/40',
 };
 
-export default function CampusEventsHub({ onMessageMember }) {
+export default function CampusEventsHub({ onMessageMember, onOpenProfile }) {
   const { user, profile } = useAuth();
   const [events, setEvents] = useState([]);
   const [rsvps, setRsvps] = useState([]);
@@ -62,7 +62,7 @@ export default function CampusEventsHub({ onMessageMember }) {
         .from('campus_events')
         .select(
           `id, creator_id, category, title, description, venue, event_date, entry_fee_kes,
-          tickets_total, listing_fee_paid, created_at,
+          tickets_total, tickets_listed, listing_fee_paid, created_at,
           creator:profiles!campus_events_creator_id_fkey(user_code, full_name)`
         )
         .order('event_date', { ascending: true }),
@@ -123,6 +123,11 @@ export default function CampusEventsHub({ onMessageMember }) {
       return;
     }
 
+    if (title.trim().length < 3 || venue.trim().length < 2 || description.trim().length < 5) {
+      setFeedback({ type: 'error', text: 'Use at least 3 characters for the title, 2 for the venue and 5 for the details.' });
+      return;
+    }
+
     setSubmitting(true);
     try {
       const validation = await validateUserText(
@@ -154,9 +159,10 @@ export default function CampusEventsHub({ onMessageMember }) {
       setEntryFeeKes('0');
       setShowCreateForm(false);
       setSelectedCategory('All');
+      if (isTicketSale) window.scrollTo({ top: 0, behavior: 'smooth' });
       setFeedback({
         type: 'success',
-        text: isTicketSale ? 'Saved. Pay the 5% listing fee below to put your tickets on sale.' : 'Campus event published!',
+        text: isTicketSale ? 'Saved. Now pay the 5% listing fee to publish your tickets.' : 'Campus event published!',
       });
       await loadEventsAndRsvps();
     } catch (error) {
@@ -183,16 +189,29 @@ export default function CampusEventsHub({ onMessageMember }) {
     }
   }
 
-  function messageSeller(event) {
+  function messagePublisher(event) {
     if (!event.creator?.user_code) {
-      setFeedback({ type: 'error', text: 'This seller cannot be contacted right now.' });
+      setFeedback({ type: 'error', text: 'This publisher cannot be contacted right now.' });
       return;
     }
     onMessageMember?.(
       event.creator.user_code,
-      `Hi, I'd like a ticket for "${event.title}" at ${money(event.entry_fee_kes)} listed on KYU CONNECT. Is one still available?`
+      event.category === 'Ticket Sale'
+        ? `Hi, I'd like a ticket for "${event.title}" at ${money(event.entry_fee_kes)} listed on KYU CONNECT. Is one still available?`
+        : `Hi, I'm asking about "${event.title}" posted on KYU CONNECT.`
     );
   }
+
+  async function markSold(event) {
+    if (!window.confirm(`Record one ticket for "${event.title}" as sold outside the app?`)) return;
+    const { error } = await supabase.rpc('mark_ticket_sold', { p_event_id: event.id });
+    if (error) setFeedback({ type: 'error', text: error.message });
+    await loadEventsAndRsvps();
+  }
+
+  // Ticket posts of mine that are saved but not yet published.
+  const unpublished = events.filter((ev) => ev.category === 'Ticket Sale' && !ev.listing_fee_paid
+    && user && ev.creator_id === user.id && new Date(ev.event_date) > new Date());
 
   async function buyThroughAdmin(event) {
     setBuyingId(event.id);
@@ -264,6 +283,15 @@ export default function CampusEventsHub({ onMessageMember }) {
         onError={(text) => setFeedback({ type: 'error', text })}
       />
 
+      {unpublished.map((ev) => (
+        <div key={ev.id} className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-950/20 p-3 text-xs">
+          <p className="font-semibold text-amber-100">Pay to publish: {ev.title}</p>
+          <p className="text-slate-300">Nobody else can see these tickets until the 5% listing fee is paid.</p>
+          <PayBox purpose="ticket_listing" entityId={ev.id} amount={fee(ev.entry_fee_kes, 0.05)} onPaid={loadEventsAndRsvps} />
+          <button type="button" onClick={() => handleDeleteEvent(ev.id)} className="text-rose-300 underline">Delete this draft</button>
+        </div>
+      ))}
+
       {showCreateForm && (
         <form
           onSubmit={handleCreateEvent}
@@ -301,6 +329,8 @@ export default function CampusEventsHub({ onMessageMember }) {
             <input
               type="text"
               required
+              minLength={3}
+              maxLength={120}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Kutus Trail Hike, Main Ground Derby, Poolside Chill..."
@@ -314,6 +344,8 @@ export default function CampusEventsHub({ onMessageMember }) {
               <input
                 type="text"
                 required
+                minLength={2}
+                maxLength={120}
                 value={venue}
                 onChange={(e) => setVenue(e.target.value)}
                 placeholder="e.g., KyU Main Pitch / Kutus"
@@ -360,11 +392,14 @@ export default function CampusEventsHub({ onMessageMember }) {
             <textarea
               rows={3}
               required
+              minLength={5}
+              maxLength={600}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Share meetup time, dress code, what to bring, or kickoff details..."
               className="w-full rounded-lg bg-[#0d1126] border border-slate-800 px-3 py-2 text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
             />
+            <p className="mt-1 text-right text-[11px] text-slate-500">{description.length}/600 (minimum 5)</p>
           </div>
 
           <button
@@ -437,8 +472,18 @@ export default function CampusEventsHub({ onMessageMember }) {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-                    <span className="text-[11px] text-slate-400">
-                      By {(isTicket && ev.creator?.full_name) || ev.creator?.user_code || 'KyU member'}
+                    <span className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                      <span>
+                        By{' '}
+                        <button type="button" onClick={() => onOpenProfile?.(ev.creator?.user_code)} disabled={!ev.creator?.user_code} className="font-semibold text-purple-200 underline">
+                          {ev.creator?.full_name || ev.creator?.user_code || 'KyU member'}
+                        </button>
+                      </span>
+                      {!isOwner && (
+                        <button type="button" onClick={() => messagePublisher(ev)} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-700 px-2.5 text-slate-200">
+                          <MessageCircle className="h-3.5 w-3.5" /> Message
+                        </button>
+                      )}
                     </span>
 
                     <div className="flex items-center gap-2">
@@ -455,37 +500,22 @@ export default function CampusEventsHub({ onMessageMember }) {
                   </div>
                   {isTicket ? (
                     <div className="space-y-2">
-                      <p className="text-[11px] text-sky-200">{left > 0 ? `${left} of ${ev.tickets_total} left` : 'Sold out'}</p>
-                      {isOwner && !ev.listing_fee_paid && !past && (
-                        <>
-                          <p className="text-[11px] text-amber-200">Not visible to others until the listing fee is paid.</p>
-                          <PayBox
-                            purpose="ticket_listing"
-                            entityId={ev.id}
-                            amount={fee(ev.entry_fee_kes, 0.05)}
-                            onPaid={loadEventsAndRsvps}
-                          />
-                        </>
+                      <p className="text-[11px] text-sky-200">{left > 0 ? `${left} of ${ev.tickets_listed ?? ev.tickets_total} tickets left` : 'Sold out'}</p>
+                      {isOwner && ev.listing_fee_paid && left > 0 && (
+                        <button type="button" onClick={() => markSold(ev)} className="min-h-9 rounded-lg border border-slate-700 px-3 text-xs font-semibold text-slate-200">
+                          I sold 1 ticket directly
+                        </button>
                       )}
                       {!isOwner && ev.listing_fee_paid && !past && left > 0 && (
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <button
-                            type="button"
-                            onClick={() => messageSeller(ev)}
-                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-semibold text-slate-200"
-                          >
-                            <MessageCircle className="h-4 w-4" /> Message seller
-                          </button>
-                          <button
-                            type="button"
-                            disabled={buyingId === ev.id}
-                            onClick={() => buyThroughAdmin(ev)}
-                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:opacity-50"
-                          >
-                            <ShieldCheck className="h-4 w-4" />
-                            Buy safely · {money(ev.entry_fee_kes + fee(ev.entry_fee_kes, 0.05))}
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          disabled={buyingId === ev.id}
+                          onClick={() => buyThroughAdmin(ev)}
+                          className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          <ShieldCheck className="h-4 w-4" />
+                          Buy safely · {money(ev.entry_fee_kes + fee(ev.entry_fee_kes, 0.05))}
+                        </button>
                       )}
                     </div>
                   ) : (

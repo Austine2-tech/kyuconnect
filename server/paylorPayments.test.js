@@ -124,3 +124,17 @@ test('a recent pending prompt is returned instead of sending a second one', asyn
   assert.equal(result.reference, 'KYU-X');
   assert.equal(result.status, 'pending');
 });
+
+test('records a signed till payment that no prompt started', async () => {
+  let recorded;
+  const supabaseAdmin = { rpc: async (name, args) => { recorded = { name, args }; return { error: null }; } };
+  const service = createPaylorPaymentsService({ supabaseAdmin, webhookSecret: 'secret' });
+  const body = Buffer.from(JSON.stringify({
+    event: 'payment.success',
+    transaction: { id: 't1', reference: 'TILL-1', amount: 100, status: 'COMPLETED', mpesaReceipt: 'TLM4X9ABCD' },
+  }));
+  const signature = crypto.createHmac('sha256', 'secret').update(body).digest('hex');
+
+  assert.deepEqual(await service.handleCallback(body, signature), { received: true });
+  assert.deepEqual(recorded, { name: 'service_record_receipt', args: { p_code: 'TLM4X9ABCD', p_amount_kes: 100 } });
+});

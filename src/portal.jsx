@@ -37,6 +37,7 @@ const HiringHub = lazy(() => import('./components/HiringHub'));
 const PublicProfileView = lazy(() => import('./components/PublicProfileView'));
 const DirectMessagesHub = lazy(() => import('./components/DirectMessagesHub'));
 const NotificationCenter = lazy(() => import('./components/NotificationCenter'));
+const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then((module) => ({ default: module.AdminDashboard })));
 
 // Each module gets a solid, clearly visible colour (`bg`) so you can tell where you are at a glance.
@@ -632,7 +633,11 @@ export function AuthPortal() {
             )}
           </div>
 
-          {showActiveSession ? (
+          {showActiveSession && isAdmin ? (
+            <Suspense fallback={<Loading />}>
+              <AdminConsole currentUser={user} profile={profile} />
+            </Suspense>
+          ) : showActiveSession ? (
             <div className="space-y-4">
               <div className="rounded-xl bg-[#070a18] border border-emerald-500/30 px-4 py-3 flex items-center justify-between gap-2">
                 <div>
@@ -811,7 +816,7 @@ export function AuthPortal() {
               )}
               {activeTab === 'market' && <CampusMarketplaceHub onMessageMember={openMessage} />}
               {activeTab === 'support' && <SupportHub />}
-              {activeTab === 'events' && <CampusEventsHub onMessageMember={openMessage} />}
+              {activeTab === 'events' && <CampusEventsHub onMessageMember={openMessage} onOpenProfile={navigateToMember} />}
               {activeTab === 'lost-found' && <LostAndFoundHub />}
               {activeTab === 'confessions' && <ConfessionHub />}
               {activeTab === 'hiring' && <HiringHub onMessageMember={openMessage} />}

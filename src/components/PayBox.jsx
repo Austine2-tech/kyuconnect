@@ -34,6 +34,22 @@ function Notice({ tone, icon: Icon, spin, children }) {
  * Pay for one thing: by M-Pesa prompt, or by pasting the code of a payment already made.
  * Both routes are verified by the server or database before anything is unlocked.
  */
+const APPROVED = {
+  contact_exchange: 'Payment automatically approved. You are on the waiting list and the admin has been reminded.',
+  marketplace_escrow: 'Payment automatically approved. Your item is now listed.',
+  ticket_listing: 'Payment automatically approved. Your tickets are now on sale.',
+  job_posting: 'Payment automatically approved. Your job opening is now posted.',
+  order: 'Payment automatically approved. The admin is holding your money until you receive your purchase.',
+};
+
+// M-Pesa reports an unreachable phone in technical words. Say what the member can do.
+function explainFailure(reason) {
+  if (/timeout|cannot be reached|unreachable/i.test(reason || '')) {
+    return 'M-Pesa could not reach your phone. Unlock it, check it has signal, close any other M-Pesa or USSD screen, then try again. You can also pay directly and use "Already paid?".';
+  }
+  return reason || 'The payment was not completed.';
+}
+
 export default function PayBox({ purpose, entityId, amount, claimLabel = 'I have paid', codeOnly = false, onPaid }) {
   const [method, setMethod] = useState(codeOnly ? 'code' : 'prompt');
   const [phone, setPhone] = useState(savedPhone);
@@ -51,7 +67,7 @@ export default function PayBox({ purpose, entityId, amount, claimLabel = 'I have
     setReference('');
     flushEmails();
     // Leave the confirmation on screen long enough to read before the list refreshes.
-    window.setTimeout(() => onPaidRef.current?.(), 1800);
+    window.setTimeout(() => onPaidRef.current?.(), 4000);
   }, []);
 
   useEffect(() => {
@@ -66,7 +82,7 @@ export default function PayBox({ purpose, entityId, amount, claimLabel = 'I have
         if (payment.status === 'completed') return finish();
         if (payment.status === 'failed') {
           setPhase('failed');
-          setMessage(payment.failure_reason || 'The payment was not completed.');
+          setMessage(explainFailure(payment.failure_reason));
           return undefined;
         }
       } catch (error) {
@@ -101,7 +117,7 @@ export default function PayBox({ purpose, entityId, amount, claimLabel = 'I have
       setPhase('waiting');
     } catch (error) {
       setPhase('failed');
-      setMessage(error.message || 'Could not send the payment prompt.');
+      setMessage(explainFailure(error.message || 'Could not send the payment prompt.'));
     }
     return undefined;
   }
@@ -124,12 +140,17 @@ export default function PayBox({ purpose, entityId, amount, claimLabel = 'I have
       finish();
       return;
     }
+    if (data === 'invalid') {
+      setPhase('failed');
+      setMessage('Incorrect: no M-Pesa transaction code found. Check what you pasted, or consult the admin.');
+      return;
+    }
     setPhase('review');
     flushEmails();
   }
 
   if (phase === 'paid') {
-    return <Notice tone="good" icon={CheckCircle2}>Payment approved. A confirmation email is on its way.</Notice>;
+    return <Notice tone="good" icon={CheckCircle2}>{APPROVED[purpose] || 'Payment automatically approved.'}</Notice>;
   }
 
   const busy = phase === 'sending';
@@ -173,8 +194,8 @@ export default function PayBox({ purpose, entityId, amount, claimLabel = 'I have
         </Notice>
       )}
       {phase === 'review' && (
-        <Notice tone="wait" icon={Clock3}>
-          We could not match this automatically yet. The admin has been notified and you will get an email once it is approved.
+        <Notice tone="bad" icon={XCircle}>
+          Incorrect or not yet received: that code does not match a payment we have. Check it, or consult the admin. Your claim has been sent to the admin.
         </Notice>
       )}
       {phase === 'failed' && <Notice tone="bad" icon={XCircle}>{message}</Notice>}
