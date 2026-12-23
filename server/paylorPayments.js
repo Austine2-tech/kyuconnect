@@ -327,6 +327,17 @@ export function createPaylorPaymentsService({
 
     const transaction = payload?.transaction;
     const reference = transaction?.reference;
+    // A signed success with no prompt of ours behind it is money paid straight to the till.
+    // Record it, so a member who pastes the same M-Pesa code is approved automatically.
+    if (payload?.event === 'payment.success' && !/^KYU-[A-F0-9]{32}$/.test(String(reference || ''))) {
+      const code = String(transaction?.mpesaReceipt || transaction?.providerRef || '').trim().toUpperCase();
+      const paid = Math.floor(Number(transaction?.amount));
+      if (transaction?.status === 'COMPLETED' && /^[A-Z0-9]{10}$/.test(code) && paid > 0) {
+        const { error } = await supabaseAdmin.rpc('service_record_receipt', { p_code: code, p_amount_kes: paid });
+        if (error) throw error;
+        return { received: true };
+      }
+    }
     if (typeof reference !== 'string' || !/^KYU-[A-F0-9]{32}$/.test(reference)) {
       throw new PaymentError(400, 'Paylor webhook is missing a valid payment reference.');
     }

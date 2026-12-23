@@ -3,11 +3,23 @@ import { HeartHandshake } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import PayBox from './PayBox';
 import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
-import { CARD, INPUT, PRIMARY } from '../lib/ui';
+import { CARD, INPUT, PRIMARY, SECONDARY } from '../lib/ui';
+import { flushEmails } from '../lib/payments';
+
+// One row per partner: a paid request wins over an unpaid one, then the newest.
+const RANK = { under_review: 3, pending_payment: 2, approved: 1, declined: 0 };
+function onePerPartner(rows) {
+  const best = new Map();
+  for (const row of rows) {
+    const current = best.get(row.target_label);
+    if (!current || RANK[row.status] > RANK[current.status]) best.set(row.target_label, row);
+  }
+  return [...best.values()];
+}
 
 const STATUS = {
   pending_payment: 'Waiting for payment',
-  under_review: 'Paid. Please wait patiently for the admin to exchange your contacts.',
+  under_review: 'Payment approved. You are on the waiting list; the admin will exchange your contacts.',
   approved: 'Done. The admin has completed your contact exchange.',
   declined: 'Declined. Contact Support about your payment.',
 };
@@ -18,11 +30,13 @@ export default function ContactExchange({ partnerCode = '' }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [chosen, setChosen] = useState('');
+  const [reminded, setReminded] = useState('');
 
   const load = useCallback(async () => {
     const { data, error: loadError } = await supabase.rpc('get_my_introduction_requests');
     if (loadError) setError(loadError.message || 'Could not load your requests.');
-    else setRequests((data || []).filter((request) => request.is_requester));
+    else setRequests(onePerPartner((data || []).filter((request) => request.is_requester)));
   }, []);
 
   useEffect(() => {
@@ -53,6 +67,22 @@ export default function ContactExchange({ partnerCode = '' }) {
     }
   }
 
+  async function remind(id) {
+    const { data, error: remindError } = await supabase.rpc('remind_admin', { p_request_id: id });
+    if (remindError) setError(remindError.message);
+    else {
+      setReminded(data ? 'The admin has been reminded.' : 'The admin was already reminded in the last 6 hours.');
+      flushEmails();
+    }
+  }
+
+  const unpaid = requests.filter((r) => r.status === 'pending_payment');
+  const others = requests.filter((r) => r.status !== 'pending_payment');
+  // Start on the partner whose chat is open.
+  const selected = unpaid.find((r) => r.id === chosen)
+    || unpaid.find((r) => r.target_label === partnerCode)
+    || (unpaid.length === 1 ? unpaid[0] : null);
+
   const open = requests.some((r) => r.target_label === partnerCode && ['pending_payment', 'under_review'].includes(r.status));
 
   if (!partnerCode && !requests.length) return null;
@@ -73,15 +103,31 @@ export default function ContactExchange({ partnerCode = '' }) {
         </form>
       )}
 
-      {requests.map((item) => (
+      {unpaid.length > 0 && (
+        <div className="space-y-2 border-t border-slate-800 pt-2 text-xs">
+          <label className="block text-slate-300">
+            Choose the Umalaya ID to pay for
+            <select value={selected?.id || ''} onChange={(event) => setChosen(event.target.value)} className={`${INPUT} mt-1`}>
+              <option value="" disabled>Select an ID</option>
+              {unpaid.map((item) => <option key={item.id} value={item.id}>{item.target_label || 'Your partner'}</option>)}
+            </select>
+          </label>
+          {selected && (
+            <PayBox key={selected.id} purpose="contact_exchange" entityId={selected.id} amount={selected.amount_kes} claimLabel="Mark as paid and notify admin" onPaid={load} />
+          )}
+        </div>
+      )}
+
+      {others.map((item) => (
         <article key={item.id} className="space-y-2 border-t border-slate-800 pt-2 text-xs">
           <p className="text-white">With {item.target_label || 'your partner'}</p>
-          <p className="text-slate-300">{STATUS[item.status] || item.status}</p>
-          {item.status === 'pending_payment' && (
-            <PayBox purpose="contact_exchange" entityId={item.id} amount={item.amount_kes} claimLabel="Mark as paid and notify admin" onPaid={load} />
+          <p className={item.status === 'under_review' ? 'text-emerald-300' : 'text-slate-300'}>{STATUS[item.status] || item.status}</p>
+          {item.status === 'under_review' && (
+            <button type="button" onClick={() => remind(item.id)} className={SECONDARY}>Remind admin</button>
           )}
         </article>
       ))}
+      {reminded && <p role="status" className="text-xs text-slate-300">{reminded}</p>}
     </section>
   );
 }
