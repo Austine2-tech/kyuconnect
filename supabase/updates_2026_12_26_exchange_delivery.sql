@@ -1,4 +1,4 @@
--- Contact exchange delivery, Umalaya phone requirement and a cleaner payment queue. Safe to run again.
+-- Contact exchange delivery, Umalaya phone requirement, a cleaner payment queue and no ticket selling. Safe to run again.
 begin;
 
 alter table public.introduction_requests add column if not exists contacts_sent_at timestamptz;
@@ -181,6 +181,26 @@ begin
         where i.collection_status in ('requested', 'admin_confirmed')) x)
   );
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- 4. Ticket selling is removed from Events
+-- ---------------------------------------------------------------------------
+create or replace function public.block_ticket_sales()
+returns trigger language plpgsql set search_path to 'public', 'pg_temp' as $$
+begin
+  if new.category = 'Ticket Sale' and (tg_op = 'INSERT' or old.category is distinct from new.category) then
+    raise exception using errcode = '22023', message = 'Ticket selling is not available.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists ticket_sales_removed on public.campus_events;
+create trigger ticket_sales_removed before insert or update on public.campus_events
+  for each row execute function public.block_ticket_sales();
+
+-- Removes ticket posts nobody paid for. Anything with money against it is left alone.
+delete from public.campus_events e
+where e.category = 'Ticket Sale' and not e.listing_fee_paid
+  and not exists (select 1 from public.orders o where o.event_id = e.id);
 
 revoke all on function public.require_contact_profile() from public, anon, authenticated;
 revoke all on function public.admin_send_exchange_contacts(uuid), public.admin_update_intro_request(uuid, text), public.admin_pending_work() from public, anon;

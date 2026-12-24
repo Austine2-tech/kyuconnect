@@ -7,8 +7,6 @@ const FIELDS = [
   ['contact_kes', 'Umalaya contact exchange (KES)', 10000],
   ['item_listing_pct', 'Seller: list a market item (%)', 50],
   ['item_buyer_pct', 'Buyer: safe purchase of an item (% on top)', 50],
-  ['ticket_listing_pct', 'Seller: post tickets (% of one ticket)', 50],
-  ['ticket_buyer_pct', 'Buyer: safe ticket purchase (% on top)', 50],
   ['job_pct', 'Employer: post a job (% of pay)', 50],
 ];
 
