@@ -37,7 +37,6 @@ function Notice({ tone, icon: Icon, spin, children }) {
 const APPROVED = {
   contact_exchange: 'Payment automatically approved. You are on the waiting list and the admin has been reminded.',
   marketplace_escrow: 'Payment automatically approved. Your item is now listed.',
-  ticket_listing: 'Payment automatically approved. Your tickets are now on sale.',
   job_posting: 'Payment automatically approved. Your job opening is now posted.',
   order: 'Payment automatically approved. The admin is holding your money until you receive your purchase.',
 };

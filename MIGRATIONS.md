@@ -1,6 +1,6 @@
 # MIGRATIONS.md — KYU CONNECT migration runbook
 
-Run these SQL files in the Supabase SQL editor **in this exact order** (1–21). Do not skip ahead: later files depend on tables, policies, storage buckets, and functions created by earlier ones. Run one file at a time and confirm it completes without errors before running the next.
+Run these SQL files in the Supabase SQL editor **in this exact order** (1–22). Do not skip ahead: later files depend on tables, policies, storage buckets, and functions created by earlier ones. Run one file at a time and confirm it completes without errors before running the next.
 
 ## Migration order
 
@@ -25,12 +25,13 @@ Run these SQL files in the Supabase SQL editor **in this exact order** (1–21).
 19. `supabase/updates_2026_12_23_orders_and_payments.sql` — 2026-12-23 orders and payments
 20. `supabase/updates_2026_12_24_events_exchange_admin.sql` — 2026-12-24 events, exchange, and admin
 21. `supabase/updates_2026_12_25_admin_controls.sql` — admin fee settings, member suspension and delete controls
+22. `supabase/updates_2026_12_26_exchange_delivery.sql` — sends exchanged numbers in Messages, requires a phone for Umalaya, cleans the payment queue
 
 ## Verify checklist
 
 After running the migrations, confirm each of the following:
 
-- [ ] Migrations **17–21** (2026-12-22 contact rules through the admin controls) applied successfully, with no errors in the SQL editor.
+- [ ] Migrations **17–22** (2026-12-22 contact rules through the admin controls) applied successfully, with no errors in the SQL editor.
 - [ ] **Health:** the app loads and Supabase health checks pass (auth, database, and storage reachable).
 - [ ] **E2E:** end-to-end flows work — sign-up/OTP, profile, feed, messaging, marketplace/orders, payments, and events.
 - [ ] **Moderation:** moderation/reporting flows work for admins.

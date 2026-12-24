@@ -6,8 +6,6 @@ export const DEFAULT_FEES = {
   contact_kes: 100,
   item_listing_pct: 10,
   item_buyer_pct: 10,
-  ticket_listing_pct: 5,
-  ticket_buyer_pct: 5,
   job_pct: 10,
 };
 
