@@ -19,6 +19,7 @@ import { CONTACT_SHARING_NOTICE, validateUserText } from '../lib/contactSafety';
 export default function UmalayaHub({ onReportUser }) {
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const canList = Boolean(profile?.is_profile_complete && profile?.whatsapp_phone);
 
   const [subTab, setSubTab] = useState('listings'); // 'listings' | 'chat' | 'apply'
   const [listings, setListings] = useState([]);
@@ -318,7 +319,13 @@ export default function UmalayaHub({ onReportUser }) {
       )}
 
       {/* 3. APPLY TO BE LISTED IN UMALAYA */}
-      {subTab === 'apply' && (
+      {subTab === 'apply' && !canList && (
+        <div className="space-y-3 rounded-xl border border-amber-500/30 bg-[#070a18] p-4 text-xs">
+          <p className="text-slate-200">Complete your profile, including your phone number, before listing in Umalaya.</p>
+          <a href="/profile" className="inline-flex min-h-10 items-center rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 px-4 font-semibold text-white">Complete profile</a>
+        </div>
+      )}
+      {subTab === 'apply' && canList && (
         <form
           onSubmit={handleSaveListing}
           className="rounded-xl bg-[#070a18] border border-purple-500/30 p-4 space-y-3"
@@ -330,7 +337,8 @@ export default function UmalayaHub({ onReportUser }) {
           </div>
 
           <p className="rounded-lg border border-slate-700 bg-[#0d1126] px-3 py-2 text-xs text-slate-400">
-            Umalaya listings are text-only and do not display member names or IDs.
+            Umalaya listings are text-only and do not display member names or IDs. Your phone number
+            stays private unless you agree to a contact exchange; the admin then sends it to that partner.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

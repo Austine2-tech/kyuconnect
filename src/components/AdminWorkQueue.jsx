@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { flushEmails } from '../lib/payments';
 import Loading from './Loading';
@@ -10,6 +11,7 @@ const TABS = [
   ['escrow', 'In escrow'],
   ['orders', 'Awaiting payment'],
   ['exchanges', 'Contact exchanges'],
+  ['exchanged', 'Exchanged'],
   ['refunds', 'Refunds'],
   ['tickets', 'Tickets'],
   ['cases', 'Cases'],
@@ -48,6 +50,11 @@ const COLUMNS = {
     ['Note', (r) => r.intro_message],
     ['Requested', (r) => when(r.created_at)],
   ],
+  exchanged: [
+    ['Between', (r) => lines(r.requester, `and ${r.target}`)],
+    ['Requested', (r) => when(r.created_at)],
+    ['Numbers sent', (r) => (r.contacts_sent_at ? when(r.contacts_sent_at) : 'Not sent in Messages')],
+  ],
   refunds: [
     ['Member', (r) => lines(r.member, r.payer_phone)],
     ['Payment', (r) => lines(money(r.amount_kes), `${r.purpose.replace(/_/g, ' ')} · ${r.mpesa_receipt || r.reference}`)],
@@ -80,6 +87,8 @@ export default function AdminWorkQueue() {
   const [contacts, setContacts] = useState({});
   const [sms, setSms] = useState('');
   const [smsAmount, setSmsAmount] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(null);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.rpc('admin_pending_work');
@@ -87,12 +96,20 @@ export default function AdminWorkQueue() {
     else {
       setLoadError('');
       setWork(data);
+      setUpdatedAt(new Date());
     }
   }, []);
 
   useEffect(() => {
     Promise.resolve().then(load);
   }, [load]);
+
+  async function refresh() {
+    setRefreshing(true);
+    setNotice(null);
+    await load();
+    setRefreshing(false);
+  }
 
   async function run(id, name, args, done, confirmText) {
     if (confirmText && !window.confirm(confirmText)) return;
@@ -153,10 +170,14 @@ export default function AdminWorkQueue() {
         return (
           <>
             {button('View numbers', SECONDARY, () => showContacts(row))}
-            {button('Mark exchanged', SUCCESS, () => run(row.id, 'admin_update_intro_request', { p_request_id: row.id, p_status: 'approved' }, 'Exchange completed.', 'Have you shared the contacts with both members?'))}
+            {button('Mark exchanged', SUCCESS, () => run(row.id, 'admin_update_intro_request', { p_request_id: row.id, p_status: 'approved' }, 'Numbers sent to both members in Messages.', `Have ${row.requester} and ${row.target} both agreed? Each gets the other’s phone number in Messages.`))}
             {button('Decline', DANGER, () => run(row.id, 'admin_update_intro_request', { p_request_id: row.id, p_status: 'declined' }, 'Exchange declined. Refund the member.', 'Decline this exchange? You will need to refund the member.'))}
           </>
         );
+      case 'exchanged':
+        return row.contacts_sent_at
+          ? <span className="text-emerald-300">Sent</span>
+          : button('Send numbers', SUCCESS, () => run(row.id, 'admin_send_exchange_contacts', { p_request_id: row.id }, 'Numbers sent to both members in Messages.', `Send ${row.requester} and ${row.target} each other's phone number in Messages?`));
       case 'refunds':
         return button('Mark handled', SUCCESS, () => run(row.id, 'admin_resolve', { p_kind: 'refunds', p_id: row.id }, 'Marked handled.', 'Have you refunded or sorted out this payment?'));
       case 'tickets':
@@ -176,7 +197,13 @@ export default function AdminWorkQueue() {
     <section aria-label="Pending work" className={`${CARD} space-y-3 p-4`}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-white">Pending work</h2>
-        <button type="button" onClick={load} className={SECONDARY}>Refresh</button>
+        <div className="flex items-center gap-2">
+          {updatedAt && <span role="status" className="text-[11px] text-slate-400">Updated {updatedAt.toLocaleTimeString()}</span>}
+          <button type="button" onClick={refresh} disabled={refreshing} className={SECONDARY}>
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
       </div>
 
       <div role="tablist" aria-label="Queues" className="flex gap-1.5 overflow-x-auto pb-1">

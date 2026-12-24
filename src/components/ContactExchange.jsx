@@ -21,7 +21,7 @@ function onePerPartner(rows) {
 const STATUS = {
   pending_payment: 'Waiting for payment',
   under_review: 'Payment approved. You are on the waiting list; the admin will exchange your contacts.',
-  approved: 'Done. The admin has completed your contact exchange.',
+  approved: 'Done. Open Messages to see your partner’s number.',
   declined: 'Declined. Contact Support about your payment.',
 };
 
